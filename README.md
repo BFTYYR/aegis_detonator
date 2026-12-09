@@ -1,0 +1,76 @@
+# Aegis Detonator
+
+Deterministic, zero-LLM, zero-RCE **Capability Graph and Diff gate** for the supply chain that AI
+agents and developers actually install: agent `SKILL.md` bundles, `mcp.json` server definitions,
+PyPI and npm packages.
+
+It answers one question on every pull request: *did this new version gain a capability the old
+version never had?* A package that suddenly opens a network connection, reads `~/.ssh`, or adds a
+`postinstall` hook is `BLOCK_PR` (exit code 2), before anything runs.
+
+* Python 3.12 standard library only. No pip packages, no network, no model calls.
+* The scanner never executes, imports or evaluates scanned content. It reads bytes and applies
+  regular expressions, `json`, `tomllib` and `ast.parse` (parse only).
+* Runtime behaviour is observed on a Linux sandbox only (see `docs/LINUX_EBPF_SANDBOX.md`); the
+  Windows or macOS host never runs the sample.
+
+## Capability Graph
+
+Every scan yields a `capabilities.json` with seven capabilities, each backed by line-independent
+evidence keys: `fs_read_sensitive`, `fs_write`, `process_exec`, `network_egress`,
+`env_secret_access`, `install_hooks`, `prompt_injection_signals`.
+
+| Source | What is extracted |
+| --- | --- |
+| `SKILL.md` and linked `scripts/` | `curl \| sh`, `powershell -enc`, base64 payloads, `.env` / `~/.ssh` reads, instruction-override and concealment phrases, hidden comments, invisible Unicode, missing `disable-model-invocation: true` |
+| `mcp.json`, `claude_desktop_config.json` | unpinned `npx -y` / `uvx`, shell launchers, broad filesystem roots, unknown remote endpoints, secret-named env keys (names only, never values), tool-poisoning text, per-tool SHA-256 fingerprints for rug-pull detection |
+| `requirements*.txt`, `pyproject.toml`, `setup.py` | unpinned or URL dependencies, alternate indexes, install-time network or process code, in-tree build backends, slopsquatting (Damerau-Levenshtein distance 1 to a popular name) |
+| `package.json`, `binding.gyp` | `preinstall` / `install` / `postinstall` / `prepare`, Phantom Gyp (a `binding.gyp` with no install script triggers an implicit `node-gyp rebuild`), gyp actions, unpinned or git dependencies, slopsquatting |
+
+Severity maps to the verdict: any `critical` finding is `BLOCK_PR`, `high` or `medium` is `WARN`,
+otherwise `ALLOW`. A secret read and a network call in the same artifact raise a synthetic
+critical `AEGIS-EXFIL-CHAIN`.
+
+## Commands
+
+```text
+python -m aegis_detonator scan PATH [--out-graph capabilities.json] [--sarif F] [--html F] [--json]
+python -m aegis_detonator diff OLD NEW [--sarif F] [--html F] [--json]
+python -m aegis_detonator replay-trace TRACE.log [--baseline PATH] [--sarif F] [--html F]
+python -m aegis_detonator gen-runner --out detonate.sh -- npm install
+python -m aegis_detonator self-demo [--json]
+```
+
+`OLD` and `NEW` are directories or saved `capabilities.json` files. Exit codes: `0` ALLOW,
+`1` WARN, `2` BLOCK_PR, `64` usage or I/O error.
+
+`diff` blocks when a capability (other than plain `fs_write`) goes from absent or low to medium or
+above, or when a new critical finding appears. Added medium or high findings warn. Removing
+capabilities and low-severity growth are allowed.
+
+## Outputs
+
+* **SARIF 2.1.0** for GitHub Code Scanning (`validate_sarif` checks the emitted subset).
+* **JSON** payload with the same fields.
+* **A4 HTML report**: no CDN, no script, no inline `style=`, no `innerHTML`, `tabular-nums`, and a
+  SHA-256 seal over the canonical JSON payload embedded in the page.
+
+## CI
+
+`.github/workflows/aegis-gate.yml` is a template: capability diff between base and head with SARIF
+upload, plus an optional detonation job on an Ubuntu runner.
+
+## Development
+
+```text
+python -m pytest
+python -m ruff check .
+python -B -m aegis_detonator self-demo --json
+```
+
+## Limits
+
+Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation
+beyond the listed patterns is covered by the Linux replay path, not by the scanner. Slopsquat
+detection uses a bundled list of popular package names, so it will not flag a near-miss of a
+package that is not on that list.

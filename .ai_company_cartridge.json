@@ -1,0 +1,5 @@
+{
+  "name": "aegis_detonator",
+  "lint_cmd": ["python", "-m", "ruff", "check", "."],
+  "test_cmd": ["python", "-m", "pytest", "-q"]
+}

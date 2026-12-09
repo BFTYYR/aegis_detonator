@@ -1,0 +1,71 @@
+# Aegis gate: capability diff on every pull request plus an optional rootless detonation job.
+# Copy this file into the repository you want to protect and vendor aegis_detonator/ next to it
+# (it has no third-party dependencies). Pin the action tags to commit SHAs in production.
+name: aegis-gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  capability-diff:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - name: Checkout head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capability diff (exit 2 = BLOCK_PR)
+        working-directory: head
+        run: >-
+          python -B -m aegis_detonator diff ../base .
+          --sarif ../aegis.sarif --html ../aegis-report.html --json > ../aegis.json
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: aegis.sarif
+      - name: Keep the sealed A4 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-security-diff
+          path: |
+            aegis-report.html
+            aegis.json
+
+  detonate:
+    # Runs the package install inside an unprivileged, network-less namespace and replays the
+    # strace log. The runner script is generated, so review it before first use.
+    runs-on: ubuntu-24.04
+    needs: capability-diff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+      - name: Allow unprivileged user namespaces (GitHub-hosted Ubuntu 24.04)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Generate the rootless runner
+        run: python -B -m aegis_detonator gen-runner --out aegis-detonate.sh -- npm install --ignore-scripts=false
+      - name: Detonate and replay
+        run: sh aegis-detonate.sh
+      - name: Upload trace report
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: aegis-trace.sarif

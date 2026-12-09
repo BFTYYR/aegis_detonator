@@ -1,0 +1,131 @@
+"""Command line interface: scan, diff, replay-trace, gen-runner, self-demo."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from .demo import run_self_demo
+from .diff_engine import diff_graphs, load_graph
+from .models import EXIT_CODES, TOOL_NAME, TOOL_VERSION
+from .reporters import diff_payload, scan_payload, to_html, to_sarif, to_text
+from .scanners import scan_path
+from .trace_replay import render_runner_script, trace_to_graph
+
+EXIT_USAGE = 64
+
+
+def _write(path: str, content: str) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8", newline="\n")
+
+
+def _add_outputs(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="print the JSON payload")
+    parser.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0")
+    parser.add_argument("--html", metavar="FILE", help="write the sealed A4 HTML report")
+
+
+def _add_hosts(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--allow-host", action="append", default=[], metavar="HOST",
+                        help="remote MCP host treated as approved (repeatable)")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="aegis", description="Zero-RCE capability graph and diff gate")
+    parser.add_argument("--version", action="version", version=f"{TOOL_NAME} {TOOL_VERSION}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    scan = sub.add_parser("scan", help="extract the capability graph of a directory")
+    scan.add_argument("path")
+    scan.add_argument("--label")
+    scan.add_argument("--out-graph", metavar="FILE", help="write capabilities.json")
+    _add_hosts(scan)
+    _add_outputs(scan)
+
+    diff = sub.add_parser("diff", help="capability creep between two versions")
+    diff.add_argument("old")
+    diff.add_argument("new")
+    _add_hosts(diff)
+    _add_outputs(diff)
+
+    replay = sub.add_parser("replay-trace", help="turn a Linux strace log into a capability graph")
+    replay.add_argument("trace")
+    replay.add_argument("--label")
+    replay.add_argument("--baseline", metavar="PATH", help="capabilities.json or directory to diff against")
+    _add_outputs(replay)
+
+    runner = sub.add_parser("gen-runner", help="write the rootless Linux detonation runner script")
+    runner.add_argument("--out", required=True, metavar="FILE")
+    runner.add_argument("cmd", nargs=argparse.REMAINDER, help="-- command to detonate")
+
+    demo = sub.add_parser("self-demo", help="run the built-in positive and negative cases")
+    demo.add_argument("--json", action="store_true")
+    return parser
+
+
+def _emit(payload: dict[str, Any], args: argparse.Namespace) -> int:
+    if args.sarif:
+        _write(args.sarif, json.dumps(to_sarif(payload), indent=2, sort_keys=True) + "\n")
+    if args.html:
+        _write(args.html, to_html(payload))
+    if args.json:
+        sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    else:
+        sys.stdout.write(to_text(payload))
+    return EXIT_CODES[payload["verdict"]]
+
+
+def _run(args: argparse.Namespace) -> int:
+    hosts = frozenset(getattr(args, "allow_host", []) or [])
+    if args.command == "scan":
+        graph = scan_path(args.path, label=args.label, allowed_hosts=hosts)
+        if args.out_graph:
+            _write(args.out_graph, graph.to_json())
+        return _emit(scan_payload(graph), args)
+    if args.command == "diff":
+        old = load_graph(args.old, allowed_hosts=hosts)
+        new = load_graph(args.new, allowed_hosts=hosts)
+        return _emit(diff_payload(old, new, diff_graphs(old, new)), args)
+    if args.command == "replay-trace":
+        trace = Path(args.trace)
+        graph = trace_to_graph(trace.read_text(encoding="utf-8", errors="replace"),
+                               label=args.label or trace.name, trace_name=trace.name)
+        if args.baseline:
+            return _emit(diff_payload(load_graph(args.baseline), graph,
+                                      diff_graphs(load_graph(args.baseline), graph)), args)
+        return _emit(scan_payload(graph, kind="replay-trace"), args)
+    if args.command == "gen-runner":
+        command = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
+        _write(args.out, render_runner_script(command))
+        sys.stdout.write(f"runner written: {args.out}\n")
+        return 0
+    result = run_self_demo()
+    if args.json:
+        sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    else:
+        for case in result["cases"]:
+            sys.stdout.write(f"{'PASS' if case['ok'] else 'FAIL'} {case['name']}: "
+                             f"{case['verdict']} (expected {case['expected']})\n")
+        sys.stdout.write(f"self-demo: {'OK' if result['all_ok'] else 'FAILED'}\n")
+    return 0 if result["all_ok"] else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    args = build_parser().parse_args(argv)
+    try:
+        return _run(args)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"aegis: error: {exc}\n")
+        return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

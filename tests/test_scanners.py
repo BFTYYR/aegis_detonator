@@ -193,5 +193,6 @@ def test_scan_is_deterministic(tmp_path):
 
 
 def test_missing_target_raises(tmp_path):
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError) as excinfo:
         scan_path(tmp_path / "does-not-exist")
+    assert "scan target not found" in str(excinfo.value)

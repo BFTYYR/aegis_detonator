@@ -107,8 +107,9 @@ def test_runner_script_quotes_hostile_arguments_and_uses_rootless_isolation():
 
 
 def test_runner_requires_a_command():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as excinfo:
         render_runner_script([])
+    assert "command" in str(excinfo.value)
 
 
 def test_gen_runner_cli_writes_lf_file(tmp_path, capsys):

@@ -181,6 +181,8 @@ code,pre{font-family:Consolas,"Courier New",monospace;font-size:8.5pt}
 .sev-medium{color:#7a4a00}
 .sev-low{color:#444}
 .num{text-align:right}
+.cta{display:inline-block;min-height:44px;line-height:44px;padding:0 18px;border:2px solid #111;
+color:#111;font-weight:700;text-decoration:none}
 .seal{font-family:Consolas,"Courier New",monospace;font-size:8.5pt;overflow-wrap:anywhere}
 pre.payload{white-space:pre-wrap;overflow-wrap:anywhere;font-size:6.5pt;color:#333;
 border:1px solid #bbb;padding:6px}
@@ -237,6 +239,11 @@ def to_html(payload: dict[str, Any]) -> str:
     if not payload["findings"]:
         parts.append('<tr><td colspan="4">No findings.</td></tr>')
     parts.append("</tbody></table></div>")
+    active = sum(1 for cap in CAPABILITIES if payload["capabilities"][cap]["findings"])
+    parts.append("<h2>Verify</h2>")
+    parts.append(f"<p>{active}/{len(CAPABILITIES)} capability categories carry findings; "
+                 "the scanner executed 0 processes.</p>")
+    parts.append('<p><a class="cta" href="#aegis-payload">Verify the seal payload</a></p>')
     parts.append("<h2>SHA-256 seal</h2>")
     parts.append(f'<p class="seal">{seal}</p>')
     parts.append("<p>The seal is the SHA-256 of the canonical JSON payload printed below.</p>")

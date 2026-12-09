@@ -56,6 +56,7 @@ def test_html_report_has_no_cdn_script_inline_style_or_handlers(tmp_path):
         assert forbidden not in lowered, forbidden
     assert not re.search(r"<[^>]+\sstyle\s*=", document)
     assert "@page{size:A4" in document and "font-variant-numeric:tabular-nums" in document
+    assert 'href="#aegis-payload"' in document and 'id="aegis-payload"' in document
 
 
 def test_html_seal_matches_the_embedded_payload(tmp_path):

@@ -70,13 +70,13 @@ def test_missing_path_is_a_usage_error_not_a_crash(tmp_path, capsys):
 
 
 def test_version_is_exposed():
-    assert __version__ == "1.0.0"
+    assert __version__ == "1.1.0"
 
 
 def test_workflow_template_wires_diff_sarif_and_detonation():
     text = (REPO / ".github" / "workflows" / "aegis-gate.yml").read_text(encoding="utf-8")
-    for needle in ("security-events: write", "upload-sarif", "aegis_detonator diff", "gen-runner",
-                   "python-version: '3.12'"):
+    for needle in ("security-events: write", "upload-sarif", "aegis_detonator verify-lock",
+                   "aegis_detonator lock", "gen-runner", "python-version: '3.12'"):
         assert needle in text, needle
 
 

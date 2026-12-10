@@ -27,11 +27,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Capability diff (exit 2 = BLOCK_PR)
+      - name: Lock the approved base (aborts on a BLOCK_PR base)
         working-directory: head
-        run: >-
-          python -B -m aegis_detonator diff ../base .
-          --sarif ../aegis.sarif --html ../aegis-report.html --json > ../aegis.json
+        run: python -B -m aegis_detonator lock ../base --out ../aegis.lock.json
+      - name: Verify the head against the lock (exit 2 = BLOCK_PR, 1 = WARN)
+        working-directory: head
+        run: |
+          set +e
+          python -B -m aegis_detonator verify-lock . --lock ../aegis.lock.json \
+            --sarif ../aegis.sarif --html ../aegis-report.html --md ../aegis-comment.md --json > ../aegis.json
+          code=$?
+          cat ../aegis-comment.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ge 2 ]; then exit "$code"; fi
       - name: Upload SARIF to code scanning
         if: always()
         uses: github/codeql-action/upload-sarif@v3
@@ -44,7 +51,9 @@ jobs:
           name: aegis-security-diff
           path: |
             aegis-report.html
+            aegis-comment.md
             aegis.json
+            aegis.lock.json
 
   detonate:
     # Runs the package install inside an unprivileged, network-less namespace and replays the

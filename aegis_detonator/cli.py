@@ -8,10 +8,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .bundle import build_bundle
 from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
-from .models import EXIT_CODES, TOOL_NAME, TOOL_VERSION
-from .reporters import diff_payload, scan_payload, to_html, to_sarif, to_text
+from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
+from .models import BLOCK_PR, EXIT_CODES, TOOL_NAME, TOOL_VERSION
+from .reporters import diff_payload, lock_payload, scan_payload, to_html, to_pr_markdown, to_sarif, to_text
 from .scanners import scan_path
 from .trace_replay import render_runner_script, trace_to_graph
 
@@ -28,6 +30,9 @@ def _add_outputs(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="print the JSON payload")
     parser.add_argument("--sarif", metavar="FILE", help="write SARIF 2.1.0")
     parser.add_argument("--html", metavar="FILE", help="write the sealed A4 HTML report")
+    parser.add_argument("--format", choices=("text", "pr-markdown"), default="text",
+                        help="stdout format when --json is not given")
+    parser.add_argument("--md", metavar="FILE", help="write the pull-request markdown comment")
 
 
 def _add_hosts(parser: argparse.ArgumentParser) -> None:
@@ -39,6 +44,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aegis", description="Zero-RCE capability graph and diff gate")
     parser.add_argument("--version", action="version", version=f"{TOOL_NAME} {TOOL_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    lock = sub.add_parser("lock", help="pin SHA-256 digests and the capability graph (refuses BLOCK_PR trees)")
+    lock.add_argument("path")
+    lock.add_argument("--out", default=LOCK_NAME, metavar="FILE")
+    _add_hosts(lock)
+
+    verify = sub.add_parser("verify-lock", help="block rug-pulls: changed files that gained a capability")
+    verify.add_argument("path")
+    verify.add_argument("--lock", default=LOCK_NAME, metavar="FILE")
+    _add_hosts(verify)
+    _add_outputs(verify)
+
+    bundle = sub.add_parser("bundle", help="build the portable release zip and SHA256SUMS.txt")
+    bundle.add_argument("--root", default=".")
+    bundle.add_argument("--out-dir", default="dist")
 
     scan = sub.add_parser("scan", help="extract the capability graph of a directory")
     scan.add_argument("path")
@@ -73,15 +93,40 @@ def _emit(payload: dict[str, Any], args: argparse.Namespace) -> int:
         _write(args.sarif, json.dumps(to_sarif(payload), indent=2, sort_keys=True) + "\n")
     if args.html:
         _write(args.html, to_html(payload))
+    if args.md:
+        _write(args.md, to_pr_markdown(payload))
     if args.json:
         sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    elif args.format == "pr-markdown":
+        sys.stdout.write(to_pr_markdown(payload))
     else:
         sys.stdout.write(to_text(payload))
     return EXIT_CODES[payload["verdict"]]
 
 
+def _run_lock(args: argparse.Namespace, hosts: frozenset[str]) -> int:
+    if args.command == "lock":
+        lock = build_lock(args.path, hosts)
+        if lock["graph"]["verdict"] == BLOCK_PR:
+            sys.stderr.write("aegis: refusing to lock a tree whose verdict is BLOCK_PR; nothing written\n")
+            return EXIT_CODES[BLOCK_PR]
+        write_atomic(args.out, lock_to_json(lock))
+        sys.stdout.write(f"lock written: {args.out} files={len(lock['files'])} "
+                         f"verdict={lock['graph']['verdict']} seal={lock['seal']}\n")
+        return 0
+    result, table, graph = verify_lock(args.path, load_lock(args.lock), hosts)
+    return _emit(lock_payload(graph, result, table), args)
+
+
 def _run(args: argparse.Namespace) -> int:
     hosts = frozenset(getattr(args, "allow_host", []) or [])
+    if args.command in ("lock", "verify-lock"):
+        return _run_lock(args, hosts)
+    if args.command == "bundle":
+        info = build_bundle(args.root, args.out_dir, TOOL_VERSION)
+        sys.stdout.write(f"bundle: {info['path']} bytes={info['bytes']} files={info['files']} "
+                         f"CLEAN={info['clean']} sha256={info['sha256']}\n")
+        return 0 if info["clean"] else 1
     if args.command == "scan":
         graph = scan_path(args.path, label=args.label, allowed_hosts=hosts)
         if args.out_graph:

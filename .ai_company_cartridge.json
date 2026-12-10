@@ -1,5 +1,7 @@
 {
   "name": "aegis_detonator",
   "lint_cmd": ["python", "-m", "ruff", "check", "."],
+  "fast_test_cmd": ["python", "-B", "-m", "pytest", "-q", "-x"],
+  "fast_test_timeout_sec": 60,
   "test_cmd": ["python", "-m", "pytest", "-q"]
 }

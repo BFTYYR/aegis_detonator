@@ -55,13 +55,78 @@ def diff_payload(old: CapabilityGraph, new: CapabilityGraph, result: DiffResult)
     return payload
 
 
+def lock_payload(graph: CapabilityGraph, result: DiffResult, table: dict[str, Any]) -> dict[str, Any]:
+    payload = scan_payload(graph, kind="verify-lock")
+    payload.update(
+        subject=f"{result.old_label} -> {result.new_label}",
+        verdict=result.verdict,
+        findings=[f.to_dict() for f in result.new_findings],
+        reasons=list(result.reasons),
+        delta=[{"capability": c, "old": o, "new": n} for c, o, n in result.delta],
+        lock=table,
+    )
+    return payload
+
+
 def seal_of(payload: dict[str, Any]) -> str:
     return sha256_hex(canonical_json(payload))
+
+
+def _drift_rows(table: dict[str, Any]) -> list[tuple[str, str, str]]:
+    rows = [("added", path, "-") for path in table["added"]]
+    rows.extend(("removed", path, "-") for path in table["removed"])
+    for item in table["changed"]:
+        gained = ", ".join(item["new_capabilities"]) or "same capabilities"
+        rows.append(("changed", item["path"], gained))
+    return rows
+
+
+def _cell(value: object) -> str:
+    """Attacker-controlled text goes in a code span with no pipes, backticks or line breaks."""
+    text = " ".join(str(value).split()).replace("`", "'").replace("|", "\\|")
+    return f"`{text}`" if text else "-"
+
+
+_BADGE = {"ALLOW": "\U0001f7e2 **ALLOW**", "WARN": "\U0001f7e1 **WARN**", "BLOCK_PR": "\U0001f534 **BLOCK_PR**"}
+
+
+def to_pr_markdown(payload: dict[str, Any], top: int = 5) -> str:
+    """GitHub pull-request comment: verdict badge, capability diff, top findings, seal."""
+    seal = seal_of(payload)
+    lines = [f"## {_BADGE[payload['verdict']]} {TOOL_NAME} {payload['kind']}", "",
+             f"Subject: {_cell(payload['subject'])}", "", "### Capability Diff", "",
+             "| Capability | Before | After | Findings |", "| --- | --- | --- | --- |"]
+    delta = {row["capability"]: row for row in payload["delta"]}
+    for cap in CAPABILITIES:
+        info = payload["capabilities"][cap]
+        after = str(info["max_severity"] or "none")
+        before = delta[cap]["old"] if cap in delta else "-"
+        lines.append(f"| `{cap}` | {before} | {after} | {int(info['findings'])} |")
+    if payload.get("lock"):
+        rows = _drift_rows(payload["lock"])
+        if rows:
+            lines += ["", "### File drift vs lock", "", "| Change | File | Gained |", "| --- | --- | --- |"]
+            lines.extend(f"| {kind} | {_cell(path)} | {gained} |" for kind, path, gained in rows)
+    if payload["reasons"]:
+        lines += ["", "### Reasons", ""]
+        lines.extend(f"- {_cell(reason)}" for reason in payload["reasons"][:top])
+    lines += ["", f"### Top {top} findings", ""]
+    ranked = sorted(payload["findings"], key=lambda f: (-SEVERITIES.index(f["severity"]), f["path"], f["line"]))
+    if not ranked:
+        lines.append("No findings.")
+    for item in ranked[:top]:
+        lines.append(f"- **{item['severity']}** `{item['rule_id']}` {_cell(item['path'] + ':' + str(item['line']))}"
+                     f" {_cell(item['evidence'])}")
+    lines += ["", f"SHA-256 seal: `{seal}`",
+              f"Findings: {len(payload['findings'])} - scanner executed 0 processes.", ""]
+    return "\n".join(lines)
 
 
 def to_text(payload: dict[str, Any]) -> str:
     lines = [f"{TOOL_NAME} {payload['kind']}: {payload['subject']}", f"VERDICT: {payload['verdict']}"]
     lines.extend(f"  reason: {reason}" for reason in payload["reasons"])
+    if payload.get("lock"):
+        lines.extend(f"  drift {kind:<8} {path}  [{gained}]" for kind, path, gained in _drift_rows(payload["lock"]))
     for item in payload["findings"]:
         lines.append(
             f"  [{item['severity']}] {item['rule_id']} {item['path']}:{item['line']} {item['evidence']}"

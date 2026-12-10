@@ -17,7 +17,7 @@ from .models import (
     CapabilityGraph,
     Finding,
 )
-from .scanners import UNPINNED_RULE, scan_path
+from .scanners import UNPINNED_RULES, scan_path
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def diff_graphs(old: CapabilityGraph, new: CapabilityGraph, *, strict_launchers:
     new_keys = {f.key for f in new.findings}
     added = [f for f in new.findings if f.key not in old_keys]
     if strict_launchers:
-        added.extend(f for f in new.findings if f.rule_id == UNPINNED_RULE and f.key in old_keys)
+        added.extend(f for f in new.findings if f.rule_id in UNPINNED_RULES and f.key in old_keys)
     resolved = sum(1 for f in old.findings if f.key not in new_keys)
 
     for tool, digest in new.mcp_tools.items():

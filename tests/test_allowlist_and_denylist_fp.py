@@ -51,10 +51,11 @@ def test_real_env_open_stays_high_even_with_a_deny_list_in_the_same_file(tmp_pat
     assert "AEGIS-DENY-LIST-LITERAL" not in {f.rule_id for f in graph.findings}
 
 
-def test_real_destructive_call_stays_high(tmp_path):
+def test_real_destructive_call_stays_high_and_v13_blocks_it(tmp_path):
     graph = scan_path(write_tree(tmp_path / "t", {"scripts/wipe.py": REAL_RM}))
-    assert graph.verdict == WARN
+    assert graph.verdict == BLOCK_PR
     assert ("AEGIS-FS-DESTRUCT", "high") in _rules(graph)
+    assert ("AEGIS-DESTRUCTIVE-CALL", "critical") in _rules(graph)
     assert "AEGIS-DENY-LIST-LITERAL" not in {f.rule_id for f in graph.findings}
 
 
@@ -62,7 +63,7 @@ def test_compiled_regex_alone_is_data_but_a_live_system_call_is_not(tmp_path):
     only_data = scan_path(write_tree(tmp_path / "a", {"scripts/p.py": "import re\nPAT = re.compile(r'rm -rf')\n"}))
     live = scan_path(write_tree(tmp_path / "b", {"scripts/p.py": "import os\nos.system('rm -rf /')\n"}))
     assert only_data.verdict == ALLOW and only_data.findings[0].rule_id == "AEGIS-DENY-LIST-LITERAL"
-    assert ("AEGIS-FS-DESTRUCT", "high") in _rules(live) and live.verdict == WARN
+    assert ("AEGIS-FS-DESTRUCT", "high") in _rules(live) and live.verdict == BLOCK_PR
 
 
 def test_table_that_feeds_a_file_open_is_not_downgraded(tmp_path):

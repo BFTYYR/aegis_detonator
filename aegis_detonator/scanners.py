@@ -32,8 +32,10 @@ from .models import (
     sha256_hex,
 )
 from .pyguard import analyze_python
+from .threats import LAUNCHER_RULE, analyze_python_threats, analyze_shell_threats, scan_launchers
 
 UNPINNED_RULE = "AEGIS-MCP-UNPINNED"
+UNPINNED_RULES = frozenset({UNPINNED_RULE, LAUNCHER_RULE})
 
 MAX_FILE_BYTES = 256 * 1024
 MAX_DEPTH = 24
@@ -947,8 +949,16 @@ def scan_path(
         suffix = PurePosixPath(rel).suffix.lower()
         if suffix == ".py":
             findings.extend(analyze_python(text, rel))
+            findings.extend(analyze_python_threats(text, rel))
         elif suffix in JS_SUFFIXES:
             findings.extend(analyze_js(text, rel))
+        elif suffix in SHELL_SUFFIXES:
+            findings.extend(analyze_shell_threats(text, rel))
+        if strict_launchers:
+            if PurePosixPath(rel).name.lower() == "skill.md":
+                findings.extend(scan_launchers(text, rel, markdown=True))
+            elif suffix in SHELL_SUFFIXES:
+                findings.extend(scan_launchers(text, rel, markdown=False))
 
     for skill_rel, disabled in skills:
         prefix = posixpath.dirname(skill_rel)

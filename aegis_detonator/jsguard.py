@@ -59,6 +59,15 @@ _NET_RE = re.compile(
 )
 
 
+_SECRETFILE_RE = re.compile(
+    r"(?:readFile|readFileSync|createReadStream|copyFile|copyFileSync)\s*\(\s*[^)\n]{0,120}?"
+    r"(?:\.env\b|\.ssh|id_rsa|id_ed25519|\.aws/credentials|\.npmrc)"
+)
+_RM_CMD_RE = re.compile(r"""\brm\s+-[A-Za-z]*[rR][A-Za-z]*\s+(?:/\*?|~/?|\$HOME)(?=['"`\s)]|$)""")
+_RM_FS_RE = re.compile(r"""\b(?:rmSync|rmdirSync|rm)\s*\(\s*['"`](?:/|~|~/)['"`]""")
+_EXEC_CALL_RE = re.compile(r"\b(?:exec|execSync|spawn|spawnSync|execFile|system)\s*\(")
+
+
 def _unescape(match: re.Match[str]) -> str:
     code = int(match.group(1) or match.group(2) or match.group(3), 16)
     return chr(code) if 32 <= code < 127 else match.group(0)
@@ -137,6 +146,13 @@ def analyze_js(text: str, rel: str) -> list[Finding]:
             hit(_SYNC_RE, "AEGIS-JS-EXEC-SYNC", "high", "process_exec", "Synchronous process execution", "sync")
             hit(_CHARCODE_RE, "AEGIS-JS-CHARCODE-PAYLOAD", "high", "process_exec",
                 "String.fromCharCode builds a hidden payload", "charcode", obf=False)
+            hit(_SECRETFILE_RE, "AEGIS-JS-SECRET-FILE-READ", "high", "fs_read_sensitive",
+                "Credential or secret file is read", "secretfile", obf=False)
+            hit(_RM_FS_RE, "AEGIS-JS-DESTRUCTIVE-CALL", "critical", "fs_write",
+                "Recursive delete of a root or home directory", "rmfs")
+            if _RM_CMD_RE.search(code) and _EXEC_CALL_RE.search(code):
+                hit(_RM_CMD_RE, "AEGIS-JS-DESTRUCTIVE-CALL", "critical", "fs_write",
+                    "Process call runs rm -rf on a root or home target", "rmcmd")
             if _EXEC_RE.search(code):
                 note("exec", number, _EXEC_RE.search(code).group(0))
             match = _B64_RE.search(code)
@@ -168,6 +184,10 @@ def analyze_js(text: str, rel: str) -> list[Finding]:
         number, evidence = tags["charcode" if "charcode" in tags else "escape"]
         add("AEGIS-JS-HIDDEN-PAYLOAD", "critical", "process_exec",
             "Character-code or escape-encoded payload reaches code execution", number, evidence)
+    if "secretfile" in tags and "net" in tags:
+        number, evidence = tags["secretfile"]
+        add("AEGIS-JS-EXFIL-SECRET-FILE", "critical", "network_egress",
+            "Secret file is read in a file that also reaches the network (exfiltration)", number, evidence)
     if "env" in tags and "net" in tags:
         number, evidence = tags["env"]
         loud = "env_bulk" in tags or "env_secret" in tags

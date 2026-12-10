@@ -31,7 +31,7 @@ from .models import (
 )
 from .scanners import (
     MCP_FILENAMES,
-    UNPINNED_RULE,
+    UNPINNED_RULES,
     _collect_files,
     _is_script,
     scan_path,
@@ -229,7 +229,7 @@ def verify_lock(
     if strict_launchers:
         # An unpinned launcher blocks under the strict policy even when it was already present at lock time.
         new_findings.extend(f for f in snap.graph.findings
-                            if f.rule_id == UNPINNED_RULE and f.key in old_keys)
+                            if f.rule_id in UNPINNED_RULES and f.key in old_keys)
     old_tools = old_graph.get("mcp_tools", {})
     for tool, digest in snap.graph.mcp_tools.items():
         if tool in old_tools and old_tools[tool] != digest:

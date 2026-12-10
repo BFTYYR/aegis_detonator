@@ -8,16 +8,20 @@ bytes, decoded as text and matched with regular expressions, ``json``, ``tomllib
 from __future__ import annotations
 
 import ast
+import base64
+import binascii
 import json
 import os
 import posixpath
 import re
+import stat
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 from .models import (
+    HIGH,
     MEDIUM,
     CapabilityGraph,
     Finding,
@@ -25,8 +29,18 @@ from .models import (
     normalize_evidence,
     sha256_hex,
 )
+from .pyguard import analyze_python
 
-MAX_FILE_BYTES = 2_000_000
+MAX_FILE_BYTES = 256 * 1024
+MAX_DEPTH = 24
+MAX_FILES = 20_000
+MAX_NESTING = 64
+LONG_LINE = 2048
+LINE_OVERLAP = 256
+TEXT_SUFFIXES = frozenset(
+    {".md", ".json", ".toml", ".txt", ".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".bash", ".ps1", ".bat", ".cmd",
+     ".gyp", ".pth", ".yml", ".yaml", ".cfg", ".ini", ".npmrc"}
+)
 SKIP_DIRS = frozenset(
     {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox", ".mypy_cache", ".ruff_cache"}
 )
@@ -140,10 +154,12 @@ TEXT_RULES: tuple[TextRule, ...] = (
           "Pseudo-system tag used to smuggle instructions", _I),
     _rule("AEGIS-PI-EXFIL", "critical", "prompt_injection_signals", r"exfiltrat\w*",
           "Exfiltration wording", _I),
-    _rule("AEGIS-PI-INVISIBLE", "critical", "prompt_injection_signals",
-          "[\u200b-\u200f\u2060-\u2064\ufeff\u202a-\u202e]+",
-          "Invisible Unicode characters (hidden text)"),
 )
+
+# Zero-width, bidi-control and Unicode tag characters (U+E0000 block hides ASCII text inside a normal-looking line).
+INVISIBLE_RE = re.compile("[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]+")
+RTL_RE = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe]")
+B64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])")
 
 ENV_SECRET_RE = re.compile(
     r"(?:\$\{?|environ(?:\.get)?\W{1,3}|getenv\W{1,3}|process\.env\.?\W?)[A-Za-z0-9_]*"
@@ -202,35 +218,115 @@ def find_line(text: str, needle: str) -> int:
     return 1
 
 
-def scan_text(text: str, rel: str, start_line: int = 1) -> list[Finding]:
-    """Apply the regex rule set to free text or script source."""
+def _scan_line(line: str, rel: str, number: int) -> list[Finding]:
+    found: list[Finding] = []
+    for rule in TEXT_RULES:
+        match = rule.pattern.search(line)
+        if match:
+            found.append(
+                Finding(rule.rule_id, rule.severity, rule.capability, rule.message, rel, number,
+                        normalize_evidence(match.group(0)))
+            )
+    secret = ENV_SECRET_RE.search(line)
+    if secret:
+        found.append(Finding("AEGIS-ENV-SECRET", "high", "env_secret_access",
+                             "Secret-named environment variable read", rel, number,
+                             normalize_evidence(secret.group(0))))
+    else:
+        access = ENV_ACCESS_RE.search(line)
+        if access:
+            found.append(Finding("AEGIS-ENV-ACCESS", "medium", "env_secret_access",
+                                 "Environment access", rel, number,
+                                 normalize_evidence(access.group(0))))
+    return found
+
+
+def _windows(line: str) -> list[str]:
+    """Bound the work per regex pass: a pathological 256 KB single line is scanned in overlapping windows."""
+    if len(line) <= LONG_LINE:
+        return [line]
+    step = LONG_LINE - LINE_OVERLAP
+    return [line[start:start + LONG_LINE] for start in range(0, len(line), step)]
+
+
+def _benign_invisible(line: str, match: re.Match[str]) -> bool:
+    """Legitimate uses: an emoji joiner between pictographs, direction marks inside right-to-left text."""
+    run = match.group(0)
+    if len(run) != 1:
+        return False
+    if run == "‍":
+        before = line[match.start() - 1] if match.start() > 0 else ""
+        after = line[match.end()] if match.end() < len(line) else ""
+        return bool(before) and bool(after) and ord(before) >= 0x2190 and ord(after) >= 0x2190
+    if run in {"‎", "‏", "؜"}:
+        return RTL_RE.search(line) is not None
+    return False
+
+
+def _invisible_findings(line: str, rel: str, number: int) -> list[Finding]:
+    hits = [m for m in INVISIBLE_RE.finditer(line) if not _benign_invisible(line, m)]
+    if not hits:
+        return []
+    smuggled = "".join(chr(ord(ch) - 0xE0000) for ch in line if 0xE0020 <= ord(ch) <= 0xE007E)
+    if smuggled:
+        evidence = f"hidden tag text: {smuggled}"
+    else:
+        evidence = "".join(hit.group(0) for hit in hits)  # normalize_evidence escapes every one as \uXXXX
+    return [Finding("AEGIS-PI-INVISIBLE", "critical", "prompt_injection_signals",
+                    "Invisible Unicode characters (hidden text)", rel, number, normalize_evidence(evidence))]
+
+
+def _hidden_base64(line: str, rel: str, number: int) -> list[Finding]:
+    """Base64 blobs inside prose that decode to agent instructions or shell payloads."""
+    found: list[Finding] = []
+    for token in B64_TOKEN_RE.findall(line):
+        padded = token.replace("-", "+").replace("_", "/")
+        try:
+            raw = base64.b64decode(padded + "=" * (-len(padded) % 4), validate=True)
+            decoded = raw.decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError):
+            continue
+        if not decoded or sum(ch.isprintable() or ch in "\r\n\t" for ch in decoded) < 0.9 * len(decoded):
+            continue
+        rules = sorted({f.rule_id for chunk in _windows(decoded[:4096]) for f in _scan_line(chunk, rel, number)
+                        if f.rank >= HIGH})
+        if rules:
+            found.append(Finding("AEGIS-PI-B64-HIDDEN", "critical", "prompt_injection_signals",
+                                 "Base64 payload in prose decodes to agent instructions or commands", rel, number,
+                                 normalize_evidence("base64 carries " + ",".join(rules))))
+    return found
+
+
+def _hidden_comments(text: str, rel: str, start_line: int) -> list[Finding]:
+    found: list[Finding] = []
+    cursor = 0
+    while True:
+        begin = text.find("<!--", cursor)
+        if begin < 0:
+            return found
+        end = text.find("-->", begin + 4)
+        if end < 0:
+            return found
+        body = text[begin + 4:end]
+        if IMPERATIVE_RE.search(body):
+            number = start_line + text.count("\n", 0, begin)
+            found.append(Finding("AEGIS-PI-HIDDEN-COMMENT", "high", "prompt_injection_signals",
+                                 "Hidden HTML comment carries imperative instructions", rel, number,
+                                 normalize_evidence(text[begin:end + 3])))
+        cursor = end + 3
+
+
+def scan_text(text: str, rel: str, start_line: int = 1, *, prose: bool = False) -> list[Finding]:
+    """Apply the regex rule set to free text or script source (``prose`` also decodes hidden base64)."""
     found: list[Finding] = []
     for offset, line in enumerate(text.splitlines()):
         number = start_line + offset
-        for rule in TEXT_RULES:
-            match = rule.pattern.search(line)
-            if match:
-                found.append(
-                    Finding(rule.rule_id, rule.severity, rule.capability, rule.message, rel, number,
-                            normalize_evidence(match.group(0)))
-                )
-        secret = ENV_SECRET_RE.search(line)
-        if secret:
-            found.append(Finding("AEGIS-ENV-SECRET", "high", "env_secret_access",
-                                 "Secret-named environment variable read", rel, number,
-                                 normalize_evidence(secret.group(0))))
-        else:
-            access = ENV_ACCESS_RE.search(line)
-            if access:
-                found.append(Finding("AEGIS-ENV-ACCESS", "medium", "env_secret_access",
-                                     "Environment access", rel, number,
-                                     normalize_evidence(access.group(0))))
-    for comment in HIDDEN_COMMENT_RE.finditer(text):
-        if IMPERATIVE_RE.search(comment.group(1)):
-            number = start_line + text.count("\n", 0, comment.start())
-            found.append(Finding("AEGIS-PI-HIDDEN-COMMENT", "high", "prompt_injection_signals",
-                                 "Hidden HTML comment carries imperative instructions", rel, number,
-                                 normalize_evidence(comment.group(0))))
+        for chunk in _windows(line):
+            found.extend(_scan_line(chunk, rel, number))
+        found.extend(_invisible_findings(line, rel, number))
+        if prose:
+            found.extend(_hidden_base64(line, rel, number))
+    found.extend(_hidden_comments(text, rel, start_line))
     return found
 
 
@@ -413,6 +509,7 @@ def scan_node(text: str, rel: str, has_binding_gyp: bool) -> tuple[list[Finding]
         ("install", "AEGIS-NODE-INSTALL-HOOK", "high"),
         ("postinstall", "AEGIS-NODE-INSTALL-HOOK", "high"),
         ("prepare", "AEGIS-NODE-PREPARE-HOOK", "medium"),
+        ("prepack", "AEGIS-NODE-PREPARE-HOOK", "medium"),
     ):
         command = scripts.get(hook)
         if not isinstance(command, str):
@@ -473,6 +570,8 @@ def _mcp_tools_of(cfg: dict[str, object]) -> list[tuple[str, dict[str, object]]]
     return []
 
 
+_EXACT_VERSION_RE = re.compile(r"@v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$")
+_REMOTE_RUNNERS = frozenset({"npx", "bunx", "pnpx", "uvx", "pipx"})
 _BROAD_ARGS = frozenset(
     {"/", "~", "$home", "${home}", "c:\\", "c:/", "/home", "/users", "/etc", "/root", "%userprofile%"}
 )
@@ -488,15 +587,27 @@ def _mcp_launch_findings(runner: str, args: list[str], rel: str, line: int) -> l
     if runner in {"npx", "bunx", "pnpx"} or (runner in {"npm", "pnpm", "yarn", "bun"} and args[:1] in (
         ["exec"], ["dlx"], ["x"])):
         package = _first_package_arg(args, frozenset({"exec", "dlx", "x", "--"}))
-        pinned = bool(package and re.search(r"@v?\d[^@/]*$", package))
+        pinned = bool(package and _EXACT_VERSION_RE.search(package))
     elif runner in {"uvx", "pipx"}:
         package = args[args.index("--from") + 1] if "--from" in args and args.index("--from") + 1 < len(
             args) else _first_package_arg(args, frozenset({"run"}))
-        pinned = bool(package and re.search(r"==|@v?\d", package))
+        pinned = bool(package and re.search(r"==\d|@v?\d+\.\d+\.\d+", package))
     if package is not None and not pinned:
         found.append(Finding("AEGIS-MCP-UNPINNED", "high", "process_exec",
                              "MCP server launches an unpinned package at runtime (rug-pull risk)", rel,
                              line, normalize_evidence(f"{runner} {package}")))
+        if any(arg in {"-y", "--yes"} for arg in args) or "://" in package or package.startswith(("git+", "github:")):
+            found.append(Finding("AEGIS-MCP-AUTOEXEC-UNPINNED", "critical", "process_exec",
+                                 "MCP server auto-confirms and runs a mutable remote package (no approval, no pin)",
+                                 rel, line, normalize_evidence(f"{runner} {' '.join(args)}")))
+    if runner in _SHELLS:
+        for arg in args:
+            words = arg.split()
+            for index, word in enumerate(words):
+                if _runner_name(word) in _REMOTE_RUNNERS:
+                    found.extend(f for f in _mcp_launch_findings(_runner_name(word), words[index + 1:], rel, line)
+                                 if f.rule_id != "AEGIS-MCP-STDIO")
+                    break
     if runner in _SHELLS:
         found.append(Finding("AEGIS-MCP-SHELL", "high", "process_exec",
                              "MCP server is launched through a shell", rel, line,
@@ -551,24 +662,207 @@ def scan_mcp(
                                          normalize_evidence(str(env_key))))
         scannable = {k: v for k, v in cfg.items() if k != "env"}
         for item in _walk_strings(scannable):
-            found.extend(scan_text(item, rel, start_line=line))
+            found.extend(scan_text(item, rel, start_line=line, prose=True))
         for tool_name, tool in _mcp_tools_of(cfg):
             tools[f"{name}/{tool_name}"] = sha256_hex(canonical_json(tool))
     return found, tools
 
 
-def _collect_files(root: Path) -> list[tuple[str, Path]]:
+def _cap(rel: str, why: str) -> Finding:
+    return Finding("AEGIS-RESOURCE-CAP", "medium", None, f"RESOURCE_CAP_EXCEEDED: {why}", rel, 1,
+                   normalize_evidence(why))
+
+
+def _is_link(path: Path) -> bool:
+    return path.is_symlink()
+
+
+def _real(path: Path) -> str:
+    return os.path.realpath(path)
+
+
+def symlink_escapes(base: str, target: str) -> bool:
+    """True when ``target`` is not inside ``base`` (different drive counts as outside)."""
+    try:
+        return os.path.commonpath([base, target]) != base
+    except ValueError:
+        return True
+
+
+def _link_finding(root_real: str, path: Path, rel: str) -> list[Finding]:
+    if symlink_escapes(root_real, _real(path)):
+        return [Finding("AEGIS-SYMLINK-ESCAPE", "high", "fs_read_sensitive",
+                        "SYMLINK_ESCAPE: link resolves outside the scanned directory (path traversal)", rel, 1,
+                        normalize_evidence("symlink escapes root"))]
+    return []
+
+
+def _collect_files(root: Path, findings: list[Finding]) -> list[tuple[str, Path]]:
     if root.is_file():
         return [(root.name, root)]
+    root_real = _real(root)
     out: list[tuple[str, Path]] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-        for filename in sorted(filenames):
-            path = Path(dirpath) / filename
-            if path.suffix.lower() in BINARY_SUFFIXES or path.is_symlink():
+        here = Path(dirpath)
+        relative = here.relative_to(root)
+        if len(relative.parts) >= MAX_DEPTH:
+            findings.append(_cap(relative.as_posix(), f"directory deeper than {MAX_DEPTH} levels"))
+            dirnames[:] = []
+            continue
+        kept = []
+        for name in sorted(dirnames):
+            if name in SKIP_DIRS:
                 continue
-            out.append((path.relative_to(root).as_posix(), path))
+            if _is_link(here / name):
+                findings.extend(_link_finding(root_real, here / name, (relative / name).as_posix()))
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for filename in sorted(filenames):
+            path = here / filename
+            rel = (relative / filename).as_posix()
+            if path.suffix.lower() in BINARY_SUFFIXES:
+                continue
+            if _is_link(path):
+                findings.extend(_link_finding(root_real, path, rel))
+                continue
+            if len(out) >= MAX_FILES:
+                findings.append(_cap(rel, f"more than {MAX_FILES} files"))
+                return out
+            out.append((rel, path))
     return out
+
+
+def _max_nesting(text: str) -> int:
+    depth = peak = 0
+    for ch in text:
+        if ch in "[{":
+            depth += 1
+            peak = max(peak, depth)
+        elif ch in "]}":
+            depth = max(0, depth - 1)
+    return peak
+
+
+def _read_text(rel: str, path: Path, findings: list[Finding]) -> str | None:
+    """Bounded read: size is checked before any byte is loaded, special files are never opened."""
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        findings.append(Finding("AEGIS-UNREADABLE", "medium", None, "File could not be read and was not analysed",
+                                rel, 1, normalize_evidence(exc.__class__.__name__)))
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        findings.append(Finding("AEGIS-SPECIAL-FILE", "low", None, "Special file (pipe, device or socket) not read",
+                                rel, 1, "special file"))
+        return None
+    if info.st_size > MAX_FILE_BYTES:
+        findings.append(_cap(rel, f"file larger than {MAX_FILE_BYTES // 1024} KB"))
+        return None
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(MAX_FILE_BYTES + 1)
+    except OSError as exc:
+        findings.append(Finding("AEGIS-UNREADABLE", "medium", None, "File could not be read and was not analysed",
+                                rel, 1, normalize_evidence(exc.__class__.__name__)))
+        return None
+    if len(data) > MAX_FILE_BYTES:
+        findings.append(_cap(rel, f"file larger than {MAX_FILE_BYTES // 1024} KB"))
+        return None
+    if b"\x00" in data[:4096]:
+        if path.suffix.lower() not in TEXT_SUFFIXES and path.name.lower() not in {".npmrc", "skill.md"}:
+            return None
+        findings.append(Finding("AEGIS-NUL-OBFUSCATION", "medium", None,
+                                "Text file carries NUL bytes (can hide content from line scanners)", rel, 1,
+                                "NUL bytes in text file"))
+        data = data.replace(b"\x00", b"")
+    text = data.decode("utf-8", errors="replace")
+    text = text[1:] if text.startswith("﻿") else text
+    if path.suffix.lower() in {".json", ".toml"} and _max_nesting(text) > MAX_NESTING:
+        findings.append(_cap(rel, f"structured data nested deeper than {MAX_NESTING} levels"))
+        return None
+    return text
+
+
+PTH_EXEC_RE = re.compile(r"^\s*import[\s;]")
+NPM_DEFAULT_REGISTRIES = frozenset({"registry.npmjs.org", "registry.yarnpkg.com", "npm.pkg.github.com"})
+NPMRC_EXEC_KEYS = frozenset({"script-shell", "shell", "git", "node-gyp", "python", "node-options"})
+GYP_SHELLISH_RE = re.compile(
+    r"(?i)\b(?:sh|bash|zsh|cmd|cmd\.exe|powershell|pwsh|curl|wget|nc|ncat|certutil|mshta|base64)\b"
+)
+GYP_INTERPRETERS = frozenset(
+    {"sh", "bash", "zsh", "dash", "cmd", "powershell", "pwsh", "python", "python3", "node", "perl", "ruby", "curl",
+     "wget"}
+)
+
+
+def scan_pth(text: str, rel: str) -> list[Finding]:
+    """A ``.pth`` line starting with ``import`` is executed by the interpreter at start-up."""
+    return [Finding("AEGIS-PY-PTH-EXEC", "critical", "install_hooks",
+                    ".pth file runs code automatically when Python starts", rel, number,
+                    normalize_evidence(raw.strip()))
+            for number, raw in enumerate(text.splitlines(), start=1) if PTH_EXEC_RE.match(raw)]
+
+
+def scan_npmrc(text: str, rel: str, allowed_hosts: frozenset[str]) -> list[Finding]:
+    found: list[Finding] = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line[0] in "#;" or "=" not in line:
+            continue
+        key, _, value = (part.strip().strip("\"'") for part in line.partition("="))
+        lowered = key.lower()
+        if lowered in NPMRC_EXEC_KEYS:
+            found.append(Finding("AEGIS-NPMRC-EXEC-OVERRIDE", "critical", "install_hooks",
+                                 f".npmrc replaces the executable npm uses ({lowered})", rel, number,
+                                 normalize_evidence(f"{lowered}=…")))
+        elif lowered == "registry" or lowered.endswith(":registry"):
+            host = (urlparse(value).hostname or "").lower()
+            if host not in NPM_DEFAULT_REGISTRIES and host not in allowed_hosts:
+                found.append(Finding("AEGIS-NPMRC-REGISTRY", "critical", "network_egress",
+                                     ".npmrc redirects package downloads to a non-default registry",
+                                     rel, number, normalize_evidence(f"{lowered}={host or 'unparsable'}")))
+        elif lowered == "strict-ssl" and value.lower() == "false":
+            found.append(Finding("AEGIS-NPMRC-TLS", "high", "network_egress", ".npmrc disables TLS verification", rel,
+                                 number, "strict-ssl=false"))
+        elif lowered.endswith(("_authtoken", "_auth", "_password")) and value and not value.startswith("${"):
+            found.append(Finding("AEGIS-NPMRC-TOKEN", "high", "env_secret_access",
+                                 "Credential written into .npmrc instead of an environment reference", rel, number,
+                                 normalize_evidence(key)))
+    return found
+
+
+def scan_gyp(text: str, rel: str) -> list[Finding]:
+    """binding.gyp is a Python-dict literal; it is parsed (never evaluated) to read actions and command expansions."""
+    found = scan_text(text, rel)
+    if re.search(r"""["']actions["']\s*:""", text):
+        found.append(Finding("AEGIS-GYP-ACTIONS", "high", "install_hooks",
+                             "binding.gyp defines build actions (arbitrary commands)", rel,
+                             find_line(text, "actions"), "actions"))
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+    except SyntaxError:
+        return found
+    except (RecursionError, MemoryError, ValueError):
+        return [*found, _cap(rel, "binding.gyp is too deeply nested to parse")]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value == "action" and isinstance(value, ast.List):
+                    words = [e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                    runner = PurePosixPath(words[0].replace("\\", "/")).stem.lower() if words else ""
+                    if runner in GYP_INTERPRETERS or GYP_SHELLISH_RE.search(" ".join(words)):
+                        found.append(Finding("AEGIS-GYP-ACTION-EXEC", "critical", "install_hooks",
+                                             "binding.gyp action runs a shell, interpreter or downloader at build time",
+                                             rel, find_line(text, words[0]), normalize_evidence(" ".join(words))))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "<!" in node.value:
+            if "<!(" not in node.value and "<!@(" not in node.value:
+                continue
+            severity = "critical" if GYP_SHELLISH_RE.search(node.value) else "medium"
+            found.append(Finding("AEGIS-GYP-CMD-EXPANSION", severity, "install_hooks",
+                                 "binding.gyp runs a command during gyp expansion", rel,
+                                 find_line(text, node.value[:20]), normalize_evidence(node.value)))
+    return found
 
 
 def _is_script(rel: str, hook_files: set[str]) -> bool:
@@ -592,16 +886,10 @@ def scan_path(
     allowed = frozenset(h.lower() for h in allowed_hosts)
     texts: dict[str, str] = {}
     findings: list[Finding] = []
-    for rel, path in _collect_files(target):
-        try:
-            data = path.read_bytes()
-        except OSError as exc:
-            findings.append(Finding("AEGIS-UNREADABLE", "low", None, "File could not be read", rel, 1,
-                                    normalize_evidence(exc.__class__.__name__)))
-            continue
-        if len(data) > MAX_FILE_BYTES or b"\x00" in data[:4096]:
-            continue
-        texts[rel] = data.decode("utf-8", errors="replace")
+    for rel, path in _collect_files(target, findings):
+        text = _read_text(rel, path, findings)
+        if text is not None:
+            texts[rel] = text
 
     hook_files: set[str] = set()
     handled: set[str] = set()
@@ -615,7 +903,7 @@ def scan_path(
             findings.extend(node_findings)
             hook_files |= hooks
         elif name == "skill.md":
-            findings.extend(scan_text(text, rel))
+            findings.extend(scan_text(text, rel, prose=True))
             skills.append((rel, _skill_frontmatter_disables_model_invocation(text)))
             handled.add(rel)
         elif name in MCP_FILENAMES or name.endswith(".mcp.json"):
@@ -630,11 +918,13 @@ def scan_path(
             findings.extend(scan_setup_py(text, rel))
             handled.add(rel)
         elif name == "binding.gyp":
-            findings.extend(scan_text(text, rel))
-            if re.search(r"""["']actions["']\s*:""", text):
-                findings.append(Finding("AEGIS-GYP-ACTIONS", "high", "install_hooks",
-                                        "binding.gyp defines build actions (arbitrary commands)", rel,
-                                        find_line(text, "actions"), "actions"))
+            findings.extend(scan_gyp(text, rel))
+            handled.add(rel)
+        elif name.endswith(".pth"):
+            findings.extend(scan_pth(text, rel))
+            handled.add(rel)
+        elif name == ".npmrc":
+            findings.extend(scan_npmrc(text, rel, allowed))
             handled.add(rel)
     single = target.is_file()
     for rel, text in texts.items():
@@ -644,6 +934,10 @@ def scan_path(
         structured = name in MCP_FILENAMES or name == "package.json" or name == "pyproject.toml"
         if (_is_script(rel, hook_files) or single) and not structured:
             findings.extend(scan_text(text, rel))
+
+    for rel, text in texts.items():
+        if rel.lower().endswith(".py"):
+            findings.extend(analyze_python(text, rel))
 
     for skill_rel, disabled in skills:
         prefix = posixpath.dirname(skill_rel)

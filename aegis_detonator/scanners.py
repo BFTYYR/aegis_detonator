@@ -16,10 +16,12 @@ import posixpath
 import re
 import stat
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
+from .denylist import downgrade_deny_list
+from .jsguard import JS_SUFFIXES, analyze_js
 from .models import (
     HIGH,
     MEDIUM,
@@ -30,6 +32,8 @@ from .models import (
     sha256_hex,
 )
 from .pyguard import analyze_python
+
+UNPINNED_RULE = "AEGIS-MCP-UNPINNED"
 
 MAX_FILE_BYTES = 256 * 1024
 MAX_DEPTH = 24
@@ -877,7 +881,8 @@ _RISKY_FOR_AUTOINVOKE = frozenset({"process_exec", "network_egress", "fs_read_se
 
 
 def scan_path(
-    root: str | Path, *, label: str | None = None, allowed_hosts: frozenset[str] = frozenset()
+    root: str | Path, *, label: str | None = None, allowed_hosts: frozenset[str] = frozenset(),
+    strict_launchers: bool = False,
 ) -> CapabilityGraph:
     """Build the Capability Graph of a directory (or single file) without executing anything."""
     target = Path(root)
@@ -933,11 +938,17 @@ def scan_path(
         name = PurePosixPath(rel).name.lower()
         structured = name in MCP_FILENAMES or name == "package.json" or name == "pyproject.toml"
         if (_is_script(rel, hook_files) or single) and not structured:
-            findings.extend(scan_text(text, rel))
+            scanned = scan_text(text, rel)
+            if name.endswith(".py"):
+                scanned = downgrade_deny_list(text, rel, scanned)
+            findings.extend(scanned)
 
     for rel, text in texts.items():
-        if rel.lower().endswith(".py"):
+        suffix = PurePosixPath(rel).suffix.lower()
+        if suffix == ".py":
             findings.extend(analyze_python(text, rel))
+        elif suffix in JS_SUFFIXES:
+            findings.extend(analyze_js(text, rel))
 
     for skill_rel, disabled in skills:
         prefix = posixpath.dirname(skill_rel)
@@ -948,4 +959,7 @@ def scan_path(
             findings.append(Finding("AEGIS-SKILL-AUTOINVOKE", "medium", None,
                                     "Skill with risky capabilities lacks disable-model-invocation: true",
                                     skill_rel, 1, "disable-model-invocation missing"))
+    if strict_launchers:
+        findings = [replace(f, severity="critical", message=f"{f.message} [strict-launchers]")
+                    if f.rule_id == UNPINNED_RULE else f for f in findings]
     return CapabilityGraph.build(label or target.name, findings, mcp_tools)

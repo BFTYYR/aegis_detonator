@@ -17,7 +17,7 @@ from .models import (
     CapabilityGraph,
     Finding,
 )
-from .scanners import scan_path
+from .scanners import UNPINNED_RULE, scan_path
 
 
 @dataclass(frozen=True)
@@ -48,11 +48,13 @@ def _label(graph: CapabilityGraph, capability: str) -> str:
     return graph.max_severity(capability) or "none"
 
 
-def diff_graphs(old: CapabilityGraph, new: CapabilityGraph) -> DiffResult:
+def diff_graphs(old: CapabilityGraph, new: CapabilityGraph, *, strict_launchers: bool = False) -> DiffResult:
     """Compare two graphs; a capability that newly reaches medium severity blocks the PR."""
     old_keys = {f.key for f in old.findings}
     new_keys = {f.key for f in new.findings}
     added = [f for f in new.findings if f.key not in old_keys]
+    if strict_launchers:
+        added.extend(f for f in new.findings if f.rule_id == UNPINNED_RULE and f.key in old_keys)
     resolved = sum(1 for f in old.findings if f.key not in new_keys)
 
     for tool, digest in new.mcp_tools.items():
@@ -87,11 +89,13 @@ def diff_graphs(old: CapabilityGraph, new: CapabilityGraph) -> DiffResult:
     return DiffResult(old.label, new.label, verdict, creeps, ordered, resolved, tuple(reasons), delta)
 
 
-def load_graph(path: str | Path, *, allowed_hosts: frozenset[str] = frozenset()) -> CapabilityGraph:
+def load_graph(
+    path: str | Path, *, allowed_hosts: frozenset[str] = frozenset(), strict_launchers: bool = False
+) -> CapabilityGraph:
     """Load a ``capabilities.json`` file or scan a directory."""
     source = Path(path)
     if source.is_file() and source.suffix.lower() == ".json" and source.name.lower().startswith(
         "capabilities"
     ):
         return CapabilityGraph.from_dict(json.loads(source.read_text(encoding="utf-8")))
-    return scan_path(source, allowed_hosts=allowed_hosts)
+    return scan_path(source, allowed_hosts=allowed_hosts, strict_launchers=strict_launchers)

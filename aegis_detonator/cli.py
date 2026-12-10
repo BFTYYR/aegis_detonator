@@ -38,6 +38,8 @@ def _add_outputs(parser: argparse.ArgumentParser) -> None:
 def _add_hosts(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--allow-host", action="append", default=[], metavar="HOST",
                         help="remote MCP host treated as approved (repeatable)")
+    parser.add_argument("--strict-launchers", action="store_true",
+                        help="unpinned npx/bunx/pnpx/uvx/pipx launchers are BLOCK_PR instead of WARN")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -105,8 +107,9 @@ def _emit(payload: dict[str, Any], args: argparse.Namespace) -> int:
 
 
 def _run_lock(args: argparse.Namespace, hosts: frozenset[str]) -> int:
+    strict = bool(args.strict_launchers)
     if args.command == "lock":
-        lock = build_lock(args.path, hosts)
+        lock = build_lock(args.path, hosts, strict)
         if lock["graph"]["verdict"] == BLOCK_PR:
             sys.stderr.write("aegis: refusing to lock a tree whose verdict is BLOCK_PR; nothing written\n")
             return EXIT_CODES[BLOCK_PR]
@@ -114,7 +117,7 @@ def _run_lock(args: argparse.Namespace, hosts: frozenset[str]) -> int:
         sys.stdout.write(f"lock written: {args.out} files={len(lock['files'])} "
                          f"verdict={lock['graph']['verdict']} seal={lock['seal']}\n")
         return 0
-    result, table, graph = verify_lock(args.path, load_lock(args.lock), hosts)
+    result, table, graph = verify_lock(args.path, load_lock(args.lock), hosts, strict)
     return _emit(lock_payload(graph, result, table), args)
 
 
@@ -128,14 +131,15 @@ def _run(args: argparse.Namespace) -> int:
                          f"CLEAN={info['clean']} sha256={info['sha256']}\n")
         return 0 if info["clean"] else 1
     if args.command == "scan":
-        graph = scan_path(args.path, label=args.label, allowed_hosts=hosts)
+        graph = scan_path(args.path, label=args.label, allowed_hosts=hosts,
+                          strict_launchers=args.strict_launchers)
         if args.out_graph:
             _write(args.out_graph, graph.to_json())
         return _emit(scan_payload(graph), args)
     if args.command == "diff":
-        old = load_graph(args.old, allowed_hosts=hosts)
-        new = load_graph(args.new, allowed_hosts=hosts)
-        return _emit(diff_payload(old, new, diff_graphs(old, new)), args)
+        old = load_graph(args.old, allowed_hosts=hosts, strict_launchers=args.strict_launchers)
+        new = load_graph(args.new, allowed_hosts=hosts, strict_launchers=args.strict_launchers)
+        return _emit(diff_payload(old, new, diff_graphs(old, new, strict_launchers=args.strict_launchers)), args)
     if args.command == "replay-trace":
         trace = Path(args.trace)
         graph = trace_to_graph(trace.read_text(encoding="utf-8", errors="replace"),

@@ -31,6 +31,7 @@ from .models import (
 )
 from .scanners import (
     MCP_FILENAMES,
+    UNPINNED_RULE,
     _collect_files,
     _is_script,
     scan_path,
@@ -106,9 +107,11 @@ def _file_levels(graph: CapabilityGraph) -> dict[str, dict[str, str]]:
     return levels
 
 
-def take_snapshot(root: str | Path, allowed_hosts: frozenset[str] = frozenset()) -> Snapshot:
+def take_snapshot(
+    root: str | Path, allowed_hosts: frozenset[str] = frozenset(), strict_launchers: bool = False
+) -> Snapshot:
     target = Path(root)
-    graph = scan_path(target, allowed_hosts=allowed_hosts)
+    graph = scan_path(target, allowed_hosts=allowed_hosts, strict_launchers=strict_launchers)
     scratch: list[Finding] = []
     collected = dict(_collect_files(target, scratch))
     levels = _file_levels(graph)
@@ -139,8 +142,10 @@ def _graph_section(graph: CapabilityGraph) -> dict[str, Any]:
     }
 
 
-def build_lock(root: str | Path, allowed_hosts: frozenset[str] = frozenset()) -> dict[str, Any]:
-    snap = take_snapshot(root, allowed_hosts)
+def build_lock(
+    root: str | Path, allowed_hosts: frozenset[str] = frozenset(), strict_launchers: bool = False
+) -> dict[str, Any]:
+    snap = take_snapshot(root, allowed_hosts, strict_launchers)
     body: dict[str, Any] = {
         "schema": LOCK_SCHEMA,
         "tool_version": TOOL_VERSION,
@@ -192,10 +197,11 @@ def _level_rank(name: str | None) -> int:
 
 
 def verify_lock(
-    root: str | Path, lock: dict[str, Any], allowed_hosts: frozenset[str] = frozenset()
+    root: str | Path, lock: dict[str, Any], allowed_hosts: frozenset[str] = frozenset(),
+    strict_launchers: bool = False,
 ) -> tuple[DiffResult, dict[str, Any], CapabilityGraph]:
     """Compare the tree with the lock: policy result, file-drift table and the fresh graph."""
-    snap = take_snapshot(root, allowed_hosts)
+    snap = take_snapshot(root, allowed_hosts, strict_launchers)
     old_files: dict[str, dict[str, Any]] = lock["files"]
     old_graph: dict[str, Any] = lock["graph"]
     old_levels: dict[str, str | None] = old_graph.get("capability_levels", {})
@@ -220,6 +226,10 @@ def verify_lock(
         rugpulls.extend((rel, cap) for cap in gained)
 
     new_findings = [f for f in snap.graph.findings if f.key not in old_keys]
+    if strict_launchers:
+        # An unpinned launcher blocks under the strict policy even when it was already present at lock time.
+        new_findings.extend(f for f in snap.graph.findings
+                            if f.rule_id == UNPINNED_RULE and f.key in old_keys)
     old_tools = old_graph.get("mcp_tools", {})
     for tool, digest in snap.graph.mcp_tools.items():
         if tool in old_tools and old_tools[tool] != digest:

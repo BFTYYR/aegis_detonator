@@ -14,6 +14,7 @@ from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
 from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
 from .models import BLOCK_PR, EXIT_CODES, TOOL_NAME, TOOL_VERSION
+from .onboarding import run_doctor, run_init
 from .reporters import diff_payload, lock_payload, scan_payload, to_html, to_pr_markdown, to_sarif, to_text
 from .scanners import scan_path
 from .trace_replay import render_runner_script, trace_to_graph
@@ -88,6 +89,17 @@ def build_parser() -> argparse.ArgumentParser:
     runner.add_argument("--out", required=True, metavar="FILE")
     runner.add_argument("cmd", nargs=argparse.REMAINDER, help="-- command to detonate")
 
+    init = sub.add_parser("init", help="30-second setup: lock, PR workflow and allowlist template (dry run by default)")
+    init.add_argument("path")
+    mode = init.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="show the plan only (default)")
+    mode.add_argument("--apply", action="store_true", help="write the files")
+    init.add_argument("--force-overwrite", action="store_true", help="overwrite files that already exist")
+    init.add_argument("--json", action="store_true")
+
+    doctor = sub.add_parser("doctor", help="deterministic self-check (python, dependencies, lock schema, demo)")
+    doctor.add_argument("--json", action="store_true")
+
     demo = sub.add_parser("self-demo", help="run the built-in positive and negative cases")
     demo.add_argument("--json", action="store_true")
     return parser
@@ -128,6 +140,31 @@ def _run(args: argparse.Namespace) -> int:
     hosts = frozenset(getattr(args, "allow_host", []) or [])
     if args.command in ("lock", "verify-lock"):
         return _run_lock(args, hosts)
+    if args.command == "init":
+        report = run_init(args.path, apply=args.apply, force=args.force_overwrite)
+        if args.json:
+            sys.stdout.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        else:
+            sys.stdout.write(f"aegis init [{report['mode']}] {report['target']}: verdict={report['verdict']} "
+                             f"findings={report['findings']}\n")
+            for item in report["plan"]:
+                sys.stdout.write(f"  {item['action']:<12} {item['path']}\n")
+            if report["refused"]:
+                sys.stdout.write(f"  REFUSED: {report['reason']}\n")
+            elif not args.apply:
+                sys.stdout.write("  dry run: nothing written (use --apply)\n")
+            else:
+                sys.stdout.write(f"  written: {', '.join(report['written']) or 'nothing'}\n")
+        return EXIT_CODES[BLOCK_PR] if report["refused"] else 0
+    if args.command == "doctor":
+        result = run_doctor()
+        if args.json:
+            sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
+        else:
+            for name, check in result["checks"].items():
+                sys.stdout.write(f"{'PASS' if check['ok'] else 'FAIL'} {name}\n")
+            sys.stdout.write(f"doctor: {'OK' if result['ok'] else 'FAILED'}\n")
+        return 0 if result["ok"] else 1
     if args.command == "bundle":
         info = build_bundle(args.root, args.out_dir, TOOL_VERSION)
         sys.stdout.write(f"bundle: {info['path']} bytes={info['bytes']} files={info['files']} "

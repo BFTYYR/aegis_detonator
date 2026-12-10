@@ -62,6 +62,20 @@ capabilities and low-severity growth are allowed.
   live use of it report `AEGIS-DENY-LIST-LITERAL` (low) instead of a high finding.
 * The `aegis.lock.json` contract is frozen in `docs/AEGIS_LOCK_SCHEMA_V1.md`.
 
+### v1.3 additions
+
+* **Live threats block the PR.** A real secret read (`open('.env')`, `~/.ssh`, `id_rsa`, a secret-named or bulk
+  `os.environ`) plus an outbound call (`urllib.request`, `requests`, `http.client`, `fetch`, `curl`) in one script
+  is critical (`AEGIS-EXFIL-SECRET-NET`), as is a real `os.system` / `subprocess` / `shutil.rmtree` call that deletes
+  `/` or `~` or runs `Remove-Item -Recurse -Force`. Regexes and deny-list constants stay `ALLOW`.
+* **`--strict-launchers`** now also covers fenced code blocks in `SKILL.md` and shell scripts:
+  `uvx foo-mcp` is `BLOCK_PR`, `uvx foo-mcp==1.2.3` or `npx prettier@3.3.3` stay `ALLOW`.
+* **`aegis init DIR`** shows what it would create (dry run). `--apply` writes `aegis.lock.json`,
+  `.github/workflows/aegis-gate.yml` and `.aegis-allow.json`, skips existing files (override with
+  `--force-overwrite`) and refuses with exit 2 when the tree is `BLOCK_PR`.
+* **`aegis doctor --json`**: Python version, zero external imports, the `AEGIS_LOCK_SCHEMA_V1` golden vector and the
+  built-in demo, as deterministic JSON.
+
 ## Outputs
 
 * **SARIF 2.1.0** for GitHub Code Scanning (`validate_sarif` checks the emitted subset).

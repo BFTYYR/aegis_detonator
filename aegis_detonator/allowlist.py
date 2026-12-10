@@ -43,7 +43,10 @@ def load_allowlist(path: str | Path) -> list[dict[str, Any]]:
     if source.stat().st_size > MAX_ALLOW_BYTES:
         raise ValueError(f"allowlist larger than {MAX_ALLOW_BYTES // 1024} KB")
     data = json.loads(source.read_text(encoding="utf-8"))
-    entries = data.get("suppressions") if isinstance(data, dict) else data
+    if isinstance(data, dict):
+        entries = data["suppressions"] if "suppressions" in data else data.get("entries")
+    else:
+        entries = data
     if not isinstance(entries, list):
         raise ValueError("allowlist must be a list or an object with a 'suppressions' list")
     if len(entries) > MAX_ENTRIES:

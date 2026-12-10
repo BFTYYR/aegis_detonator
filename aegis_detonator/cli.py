@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .allowlist import apply_allowlist, load_allowlist
 from .bundle import build_bundle
 from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
@@ -66,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("path")
     scan.add_argument("--label")
     scan.add_argument("--out-graph", metavar="FILE", help="write capabilities.json")
+    scan.add_argument("--allowlist", metavar="FILE",
+                      help="SHA-256 bound suppressions (.aegis-allow.json); a changed file is never suppressed")
     _add_hosts(scan)
     _add_outputs(scan)
 
@@ -133,6 +136,8 @@ def _run(args: argparse.Namespace) -> int:
     if args.command == "scan":
         graph = scan_path(args.path, label=args.label, allowed_hosts=hosts,
                           strict_launchers=args.strict_launchers)
+        if args.allowlist:
+            graph = apply_allowlist(graph, args.path, load_allowlist(args.allowlist))
         if args.out_graph:
             _write(args.out_graph, graph.to_json())
         return _emit(scan_payload(graph), args)

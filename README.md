@@ -27,6 +27,8 @@ evidence keys: `fs_read_sensitive`, `fs_write`, `process_exec`, `network_egress`
 | `requirements*.txt`, `pyproject.toml`, `setup.py` | unpinned or URL dependencies, alternate indexes, install-time network or process code, in-tree build backends, slopsquatting (Damerau-Levenshtein distance 1 to a popular name) |
 | `package.json`, `binding.gyp` | `preinstall` / `install` / `postinstall` / `prepare`, Phantom Gyp (a `binding.gyp` with no install script triggers an implicit `node-gyp rebuild`), gyp actions, unpinned or git dependencies, slopsquatting |
 
+| `.js` `.mjs` `.cjs` `.ts` (packages and `scripts/`) | v1.2 `jsguard`: `eval(`, `new Function(`, `globalThis['ev'+'al']`, base64 or `String.fromCharCode` / `\x..` payloads that reach code execution, `child_process` loaded through split or dynamic names, `process.env` read next to `fetch` / `http.request` / `net.connect` / `WebSocket`. Clean DOM, date, JSON and Math code yields zero findings |
+
 Severity maps to the verdict: any `critical` finding is `BLOCK_PR`, `high` or `medium` is `WARN`,
 otherwise `ALLOW`. A secret read and a network call in the same artifact raise a synthetic
 critical `AEGIS-EXFIL-CHAIN`.
@@ -47,6 +49,18 @@ python -m aegis_detonator self-demo [--json]
 `diff` blocks when a capability (other than plain `fs_write`) goes from absent or low to medium or
 above, or when a new critical finding appears. Added medium or high findings warn. Removing
 capabilities and low-severity growth are allowed.
+
+### v1.2 policy flags
+
+* `--strict-launchers` (`scan`, `diff`, `lock`, `verify-lock`): an unpinned `npx` / `bunx` / `pnpx` /
+  `uvx` / `pipx` launcher in an MCP config is `BLOCK_PR` instead of `WARN`. Default behaviour is unchanged.
+* `scan PATH --allowlist .aegis-allow.json`: suppressions bound to a file's SHA-256. Each entry needs
+  `path`, `rule_id`, `file_sha256` (64 hex) and `reason`. If the file differs by one byte the suppression is
+  refused and `AEGIS-ALLOWLIST-STALE` (high) is raised; critical findings need a reason of at least 20
+  characters. Applied suppressions stay visible as `AEGIS-ALLOWLIST-APPLIED` (low).
+* Python files that mention `.env` or `rm -rf` only inside a constant deny-list or `re.compile(...)` and have no
+  live use of it report `AEGIS-DENY-LIST-LITERAL` (low) instead of a high finding.
+* The `aegis.lock.json` contract is frozen in `docs/AEGIS_LOCK_SCHEMA_V1.md`.
 
 ## Outputs
 

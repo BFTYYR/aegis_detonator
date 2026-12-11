@@ -42,7 +42,9 @@ def build_bundle(root: str | Path, out_dir: str | Path, version: str) -> dict[st
     base = Path(root)
     target_dir = Path(out_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
-    archive = target_dir / BUNDLE_NAME.format(version=".".join(version.split(".")[:2]))
+    parts = version.split(".")
+    short = ".".join(parts[:2] if parts[2:] in ([], ["0"]) else parts)
+    archive = target_dir / BUNDLE_NAME.format(version=short)
     temp = archive.with_name(archive.name + ".tmp")
     names: list[str] = []
     try:
@@ -59,6 +61,8 @@ def build_bundle(root: str | Path, out_dir: str | Path, version: str) -> dict[st
         temp.unlink(missing_ok=True)
         raise
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    write_atomic(target_dir / SUMS_NAME, f"{digest}  {archive.name}\n")
+    lines = [f"{hashlib.sha256(z.read_bytes()).hexdigest()}  {z.name}\n"
+             for z in sorted(target_dir.glob(BUNDLE_NAME.format(version="*")))]
+    write_atomic(target_dir / SUMS_NAME, "".join(lines))
     return {"path": str(archive), "bytes": archive.stat().st_size, "sha256": digest,
             "files": len(names), "clean": is_clean(names)}

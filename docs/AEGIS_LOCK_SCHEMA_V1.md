@@ -35,6 +35,15 @@ Only manifests, scripts, hook targets and files that carry a capability are list
 - `mcp_tools`: object, `<server>/<tool>` -> SHA-256 hex of the canonical JSON of the tool definition
 - `verdict`: `ALLOW`, `WARN` or `BLOCK_PR` (a lock is never written for `BLOCK_PR`)
 
+### 3.1 Exact value domains (clarification, no format change)
+
+- `capability_levels` has exactly 7 keys, never more or fewer: `fs_read_sensitive`, `fs_write`, `process_exec`,
+  `network_egress`, `env_secret_access`, `install_hooks`, `prompt_injection_signals`.
+- Each value is one of the severities `low`, `medium`, `high`, `critical`, or JSON `null` (capability absent). The
+  same four severity names are the only values allowed in `files[<path>].capabilities`.
+- `mcp_tools` is exactly `dict[str, 64-hex]`: key `<server>/<tool>`, value the lowercase 64-character SHA-256 of the
+  canonical JSON of that tool definition. It is `{}` when the tree has no MCP tool definitions.
+
 ## 4. Serialization
 
 - Canonical form (used only for hashing): `json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))`,

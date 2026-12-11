@@ -34,9 +34,9 @@ def _source_rules() -> set[str]:
 def test_taxonomy_is_exactly_the_ten_official_identifiers():
     assert ASI_CODES == tuple(f"ASI{n:02d}" for n in range(1, 11))
     assert ASI_NAMES["ASI01"] == "Agent Goal Hijack"
-    assert ASI_NAMES["ASI03"] == "Identity and Privilege Abuse"
+    assert ASI_NAMES["ASI03"] == "Identity & Privilege Abuse"
     assert ASI_NAMES["ASI04"] == "Agentic Supply Chain Vulnerabilities"
-    assert ASI_NAMES["ASI05"] == "Unexpected Code Execution"
+    assert ASI_NAMES["ASI05"] == "Unexpected Code Execution (RCE)"
     assert all(name for name in ASI_NAMES.values())
 
 

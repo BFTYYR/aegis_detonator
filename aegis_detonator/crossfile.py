@@ -14,6 +14,7 @@ import re
 from collections import deque
 from pathlib import PurePosixPath
 
+from .jsguard import JS_SUFFIXES, analyze_js
 from .models import HIGH, Finding, normalize_evidence
 from .threats import python_scan
 
@@ -137,5 +138,52 @@ def split_exfil_findings(texts: dict[str, str]) -> list[Finding]:
     return out
 
 
+_JS_IMPORT = re.compile(
+    r"""(?:\brequire\s*\(|\bimport\s*\(|\bfrom\s+|\bimport\s+)['"`](\.{1,2}/[^'"`\n]{0,200})['"`]"""
+)
+_JS_EXT = ("", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx")
+_JS_SECRET_TAGS = ("secretfile", "env_secret", "env_bulk")
+
+
+def _js_target(spec: str, rel: str, known: set[str]) -> str | None:
+    base = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+    stem = posixpath.splitext(base)[0] if base.endswith((".js", ".mjs", ".cjs")) else base
+    for root in dict.fromkeys((base, stem)):
+        for ext in _JS_EXT:
+            for candidate in (root + ext, posixpath.join(root, "index" + ext) if ext else ""):
+                if candidate and candidate in known and candidate != rel:
+                    return candidate
+    return None
+
+
+def js_split_exfil_findings(texts: dict[str, str]) -> list[Finding]:
+    files = sorted(rel for rel in texts if PurePosixPath(rel).suffix.lower() in JS_SUFFIXES)[:MAX_PY_FILES]
+    known = set(files)
+    graph: dict[str, set[str]] = {}
+    secrets: dict[str, tuple[int, str]] = {}
+    nets: dict[str, tuple[int, str]] = {}
+    for rel in files:
+        tags: dict[str, tuple[int, str]] = {}
+        analyze_js(texts[rel], rel, tags)
+        targets = {_js_target(spec, rel, known) for spec in _JS_IMPORT.findall(texts[rel])}
+        graph[rel] = {t for t in targets if t}
+        secret = next((tags[t] for t in _JS_SECRET_TAGS if t in tags), None)
+        if secret:
+            secrets[rel] = secret
+        if "net" in tags:
+            nets[rel] = tags["net"]
+    out: list[Finding] = []
+    for sender, net in sorted(nets.items()):
+        for reader, secret in sorted(secrets.items()):
+            if reader == sender or (reader in nets and sender in secrets):
+                continue
+            if _reaches(sender, reader, graph) or _reaches(reader, sender, graph):
+                out.append(Finding("AEGIS-CROSSFILE-EXFIL-CHAIN", "critical", "network_egress",
+                                   "Secret read in one module and network egress in a module linked by imports "
+                                   "(split exfiltration)", sender, net[0],
+                                   normalize_evidence(f"{reader}:{secret[1]} -> {sender}:{net[1]}")))
+    return out
+
+
 def analyze_crossfile(texts: dict[str, str], findings: list[Finding]) -> list[Finding]:
-    return [*skill_linked_findings(texts, findings), *split_exfil_findings(texts)]
+    return [*skill_linked_findings(texts, findings), *split_exfil_findings(texts), *js_split_exfil_findings(texts)]

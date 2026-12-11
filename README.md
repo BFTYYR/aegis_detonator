@@ -88,6 +88,14 @@ capabilities and low-severity growth are allowed.
   findings is `BLOCK_PR` even when the skill text is clean. `AEGIS-CROSSFILE-EXFIL-CHAIN`: a secret read in one Python
   module and a network call in another, connected through the local import graph, is `BLOCK_PR`.
 
+### v1.4.1
+
+* JS/TS/MJS split exfiltration: a secret read (`readFileSync('.env')`, secret-named or bulk `process.env`) in one
+  module and `fetch` / `http(s).request` / `net.connect` in a module linked by `require` / `import` is
+  `AEGIS-CROSSFILE-EXFIL-CHAIN` (`BLOCK_PR`). Plain config reads and unlinked files are not a chain.
+* The ten OWASP Agentic 2026 category names now match the published list verbatim.
+* `docs/AEGIS_LOCK_SCHEMA_V1.md` states the exact value domains (format and seal unchanged).
+
 ## Outputs
 
 * **SARIF 2.1.0** for GitHub Code Scanning (`validate_sarif` checks the emitted subset).

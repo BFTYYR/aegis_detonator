@@ -91,8 +91,8 @@ def _windows(line: str) -> list[str]:
     return [line[start:start + _WINDOW] for start in range(0, len(line), step)]
 
 
-def analyze_js(text: str, rel: str) -> list[Finding]:
-    """Findings for one JavaScript or TypeScript source file."""
+def analyze_js(text: str, rel: str, tags_out: dict[str, tuple[int, str]] | None = None) -> list[Finding]:
+    """Findings for one JavaScript or TypeScript source file; ``tags_out`` receives the raw signals (cross-file use)."""
     if len(text) > MAX_JS_BYTES:
         return [Finding("AEGIS-RESOURCE-CAP", "medium", None,
                         f"RESOURCE_CAP_EXCEEDED: JS file larger than {MAX_JS_BYTES // 1024} KB", rel, 1,
@@ -195,4 +195,6 @@ def analyze_js(text: str, rel: str) -> list[Finding]:
             "Environment variables are read in a file that also reaches the network"
             + (" (secret or bulk environment)" if loud else ""), number,
             tags["env_bulk" if "env_bulk" in tags else "env_secret"][1] if loud else evidence)
+    if tags_out is not None:
+        tags_out.update(tags)
     return found

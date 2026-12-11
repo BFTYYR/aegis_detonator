@@ -1,0 +1,16 @@
+# Rootless Linux detonation image. Build from the repository root:
+#   docker build -f sandbox/Dockerfile.detonator -t aegis-detonator:1.5.1 .
+# Run it only through `aegis detonation-cmd`, which adds the isolation flags (no network, no capabilities,
+# read-only root, pid and memory limits, no-new-privileges).
+FROM python:3.12.7-slim-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends strace \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY sandbox/detonate_entrypoint.sh /usr/local/bin/detonate_entrypoint.sh
+RUN chmod 0555 /usr/local/bin/detonate_entrypoint.sh
+
+USER 65532:65532
+WORKDIR /tmp
+ENTRYPOINT ["/usr/local/bin/detonate_entrypoint.sh"]

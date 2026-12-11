@@ -10,7 +10,7 @@ from .lockfile import write_atomic
 
 BUNDLE_NAME = "aegis_detonator_v{version}_portable.zip"
 SUMS_NAME = "SHA256SUMS.txt"
-_INCLUDE_TOP = ("aegis_detonator", "tests", "docs", ".github", "tools")
+_INCLUDE_TOP = ("aegis_detonator", "tests", "docs", ".github", "tools", "sandbox", "site")
 _INCLUDE_FILES = ("pyproject.toml", "README.md", "AGENTS.md", ".ai_company_cartridge.json",
                   "action.yml", ".pre-commit-hooks.yaml")
 _FORBIDDEN_PARTS = frozenset({".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "dist", "build"})

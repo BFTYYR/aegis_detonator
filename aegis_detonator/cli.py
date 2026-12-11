@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from . import licensing
 from .allowlist import apply_allowlist, load_allowlist
 from .bom import bom_to_json, build_bom, verify_bom, write_bom
 from .bundle import build_bundle
+from .container_spec import DEFAULT_IMAGE, RUNTIMES, SpecError, build_run_args
 from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
 from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
@@ -109,6 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
     runner = sub.add_parser("gen-runner", help="write the rootless Linux detonation runner script")
     runner.add_argument("--out", required=True, metavar="FILE")
     runner.add_argument("cmd", nargs=argparse.REMAINDER, help="-- command to detonate")
+
+    det = sub.add_parser("detonation-cmd", help="print the rootless docker/podman command that detonates a tree")
+    det.add_argument("target")
+    det.add_argument("--out-dir", default="aegis-trace", metavar="DIR", help="receives trace.log")
+    det.add_argument("--runtime", choices=RUNTIMES, default="docker")
+    det.add_argument("--image", default=DEFAULT_IMAGE)
+    det.add_argument("--json", action="store_true", help="print the argument list as JSON")
+    det.add_argument("cmd", nargs="*", help="-- command to run under strace (after a literal --)")
 
     init = sub.add_parser("init", help="30-second setup: lock, PR workflow and allowlist template (dry run by default)")
     init.add_argument("path")
@@ -293,6 +303,15 @@ def _run(args: argparse.Namespace) -> int:
             return _emit(diff_payload(load_graph(args.baseline), graph,
                                       diff_graphs(load_graph(args.baseline), graph)), args)
         return _emit(scan_payload(graph, kind="replay-trace"), args)
+    if args.command == "detonation-cmd":
+        command = args.cmd
+        try:
+            run_args = build_run_args(args.target, args.out_dir, command, runtime=args.runtime, image=args.image)
+        except SpecError as exc:
+            sys.stderr.write(f"aegis: refused: {exc}\n")
+            return EXIT_USAGE
+        sys.stdout.write(json.dumps(run_args, indent=2) + "\n" if args.json else shlex.join(run_args) + "\n")
+        return 0
     if args.command == "gen-runner":
         command = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
         _write(args.out, render_runner_script(command))
@@ -313,7 +332,14 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    tail: list[str] = []
+    if "detonation-cmd" in argv and "--" in argv:
+        split = argv.index("--")
+        argv, tail = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(argv)
+    if tail:
+        args.cmd = tail
     try:
         return _run(args)
     except (OSError, ValueError) as exc:

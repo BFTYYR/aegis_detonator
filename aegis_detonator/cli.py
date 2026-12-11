@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import licensing
 from .allowlist import apply_allowlist, load_allowlist
 from .bom import bom_to_json, build_bom, verify_bom, write_bom
 from .bundle import build_bundle
@@ -45,6 +46,23 @@ def _add_hosts(parser: argparse.ArgumentParser) -> None:
                         help="unpinned npx/bunx/pnpx/uvx/pipx launchers are BLOCK_PR instead of WARN")
 
 
+def _add_license_gate(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--require-license", metavar="TOKEN_OR_FILE",
+                        help="AG1 licence token or file; absent means community mode with no gate")
+    parser.add_argument("--pub-key", metavar="HEX_OR_FILE", help="vendor public key (default: AEGIS_LICENSE_PUB_KEY)")
+
+
+def _license_gate(args: argparse.Namespace, features: list[str]) -> int | None:
+    """None when allowed (or no gate requested); exit 2 with a one-line reason otherwise."""
+    if not getattr(args, "require_license", None):
+        return None
+    result = licensing.check_license(args.require_license, args.pub_key, features)
+    if result.ok:
+        return None
+    sys.stderr.write(f"aegis: license {result.code}: {result.detail or 'not accepted'}\n")
+    return EXIT_CODES[BLOCK_PR]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aegis", description="Zero-RCE capability graph and diff gate")
     parser.add_argument("--version", action="version", version=f"{TOOL_NAME} {TOOL_VERSION}")
@@ -60,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--lock", default=LOCK_NAME, metavar="FILE")
     _add_hosts(verify)
     _add_outputs(verify)
+    _add_license_gate(verify)
 
     bundle = sub.add_parser("bundle", help="build the portable release zip and SHA256SUMS.txt")
     bundle.add_argument("--root", default=".")
@@ -102,9 +121,20 @@ def build_parser() -> argparse.ArgumentParser:
     bom.add_argument("path")
     bom.add_argument("--out", metavar="FILE", help="write the .cdx.json (stdout when omitted)")
     bom.add_argument("--verify", metavar="BOM", help="compare BOM with the directory; exit 2 on any drift")
+    _add_license_gate(bom)
 
     doctor = sub.add_parser("doctor", help="deterministic self-check (python, dependencies, lock schema, demo)")
     doctor.add_argument("--json", action="store_true")
+
+    lic = sub.add_parser("license", help="offline AG1 licence tools (P-256, no network)")
+    lic_sub = lic.add_subparsers(dest="license_command", required=True)
+    lic_verify = lic_sub.add_parser("verify", help="verify a token or token file; exit 2 when not valid")
+    lic_verify.add_argument("token")
+    lic_verify.add_argument("--pub-key", metavar="HEX_OR_FILE")
+    lic_verify.add_argument("--json", action="store_true")
+    lic_status = lic_sub.add_parser("status", help="tier granted by AEGIS_LICENSE / AEGIS_LICENSE_FILE")
+    lic_status.add_argument("--pub-key", metavar="HEX_OR_FILE")
+    lic_status.add_argument("--json", action="store_true")
 
     demo = sub.add_parser("self-demo", help="run the built-in positive and negative cases")
     demo.add_argument("--json", action="store_true")
@@ -142,8 +172,32 @@ def _run_lock(args: argparse.Namespace, hosts: frozenset[str]) -> int:
     return _emit(lock_payload(graph, result, table), args)
 
 
+def _run_license(args: argparse.Namespace) -> int:
+    if args.license_command == "status":
+        status = licensing.current_status(licensing.read_public_key(args.pub_key))
+        if args.json:
+            sys.stdout.write(json.dumps(status, indent=2, sort_keys=True) + "\n")
+        else:
+            sys.stdout.write(f"license: tier={status['tier']} licensed={status['licensed']} "
+                             f"features={','.join(status['features'])}\n")
+        return 0
+    result = licensing.verify_token(licensing.read_token(args.token), licensing.read_public_key(args.pub_key))
+    if args.json:
+        sys.stdout.write(json.dumps(result.to_dict(), indent=2, sort_keys=True) + "\n")
+    else:
+        sys.stdout.write(f"license {result.code}: tier={result.tier} org={result.org!r} seats={result.seats} "
+                         f"exp={result.exp}\n" if result.ok else f"license {result.code}: {result.detail}\n")
+    return 0 if result.ok else EXIT_CODES[BLOCK_PR]
+
+
 def _run(args: argparse.Namespace) -> int:
     hosts = frozenset(getattr(args, "allow_host", []) or [])
+    if args.command == "license":
+        return _run_license(args)
+    if args.command == "verify-lock":
+        denied = _license_gate(args, ["verify-lock", *(["strict-launchers"] if args.strict_launchers else [])])
+        if denied is not None:
+            return denied
     if args.command in ("lock", "verify-lock"):
         return _run_lock(args, hosts)
     if args.command == "init":
@@ -163,6 +217,9 @@ def _run(args: argparse.Namespace) -> int:
                 sys.stdout.write(f"  written: {', '.join(report['written']) or 'nothing'}\n")
         return EXIT_CODES[BLOCK_PR] if report["refused"] else 0
     if args.command == "bom":
+        denied = _license_gate(args, ["bom"])
+        if denied is not None:
+            return denied
         if args.verify:
             report = verify_bom(args.verify, args.path)
             for label in ("added", "removed", "changed"):

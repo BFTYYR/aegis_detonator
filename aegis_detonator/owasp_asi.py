@@ -82,6 +82,12 @@ RULE_ASI: dict[str, tuple[str, ...]] = {
     "AEGIS-NPMRC-TLS": ("ASI04",),
     "AEGIS-NPMRC-TOKEN": ("ASI03", "ASI04"),
     "AEGIS-SLOPSQUAT": ("ASI04",),
+    # lockfiles and signed locks
+    "AEGIS-LOCK-RESOLVED-HOST": ("ASI04",),
+    "AEGIS-LOCK-GIT-UNPINNED": ("ASI04",),
+    "AEGIS-LOCK-INTEGRITY-MISSING": ("ASI04",),
+    "AEGIS-LOCK-INSTALL-SCRIPT": ("ASI04",),
+    "AEGIS-LOCK-SIGNATURE-INVALID": ("ASI04",),
     # MCP
     "AEGIS-MCP-AUTOEXEC-UNPINNED": ("ASI04", "ASI05"),
     "AEGIS-MCP-BROAD-FS": ("ASI03", "ASI02"),

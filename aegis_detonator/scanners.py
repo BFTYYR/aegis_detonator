@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 from .crossfile import analyze_crossfile
 from .denylist import downgrade_deny_list
 from .jsguard import JS_SUFFIXES, analyze_js
+from .lock_scanners import LOCKFILE_NAMES, scan_lockfile
 from .models import (
     HIGH,
     MEDIUM,
@@ -883,6 +884,10 @@ def _is_script(rel: str, hook_files: set[str]) -> bool:
 _RISKY_FOR_AUTOINVOKE = frozenset({"process_exec", "network_egress", "fs_read_sensitive", "env_secret_access"})
 
 
+def _lock_squat(name: str, ecosystem: str) -> str | None:
+    return squat_target(name, POPULAR_NPM if ecosystem == "npm" else POPULAR_PYPI)
+
+
 def scan_path(
     root: str | Path, *, label: str | None = None, allowed_hosts: frozenset[str] = frozenset(),
     strict_launchers: bool = False,
@@ -895,6 +900,10 @@ def scan_path(
     texts: dict[str, str] = {}
     findings: list[Finding] = []
     for rel, path in _collect_files(target, findings):
+        lock_name = PurePosixPath(rel).name.lower()
+        if lock_name in LOCKFILE_NAMES:
+            findings.extend(scan_lockfile(path, rel, lock_name, allowed, _lock_squat))
+            continue
         text = _read_text(rel, path, findings)
         if text is not None:
             texts[rel] = text

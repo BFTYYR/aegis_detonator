@@ -16,9 +16,12 @@ from .bundle import build_bundle
 from .container_spec import DEFAULT_IMAGE, RUNTIMES, SpecError, build_run_args
 from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
+from .lock_signing import SIG_NAME, sign_lock, verify_signature
 from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
 from .models import BLOCK_PR, EXIT_CODES, TOOL_NAME, TOOL_VERSION
 from .onboarding import run_doctor, run_init
+from .owasp_asi import asi_summary
+from .policy_engine import Policy, apply_policy, load_policy
 from .portfolio import audit_portfolio
 from .reporters import diff_payload, lock_payload, scan_payload, to_html, to_pr_markdown, to_sarif, to_text
 from .scanners import scan_path
@@ -49,6 +52,10 @@ def _add_hosts(parser: argparse.ArgumentParser) -> None:
                         help="unpinned npx/bunx/pnpx/uvx/pipx launchers are BLOCK_PR instead of WARN")
 
 
+def _add_policy(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--policy", metavar="FILE", help="aegis.policy.json (aegis.policy/1); invalid means exit 64")
+
+
 def _add_license_gate(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--require-license", metavar="TOKEN_OR_FILE",
                         help="AG1 licence token or file; absent means community mode with no gate")
@@ -59,7 +66,10 @@ def _license_gate(args: argparse.Namespace, features: list[str]) -> int | None:
     """None when allowed (or no gate requested); exit 2 with a one-line reason otherwise."""
     if not getattr(args, "require_license", None):
         return None
-    result = licensing.check_license(args.require_license, args.pub_key, features)
+    key = getattr(args, "license_pub_key", None)
+    if key is None and not getattr(args, "sig", None):
+        key = args.pub_key
+    result = licensing.check_license(args.require_license, key, features)
     if result.ok:
         return None
     sys.stderr.write(f"aegis: license {result.code}: {result.detail or 'not accepted'}\n")
@@ -82,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_hosts(verify)
     _add_outputs(verify)
     _add_license_gate(verify)
+    _add_policy(verify)
+    verify.add_argument("--sig", metavar="FILE", help="detached aegis.lock.sig; needs --pub-key (public key PEM)")
+    verify.add_argument("--license-pub-key", metavar="HEX_OR_FILE", help="vendor key for --require-license")
 
     bundle = sub.add_parser("bundle", help="build the portable release zip and SHA256SUMS.txt")
     bundle.add_argument("--root", default=".")
@@ -95,12 +108,14 @@ def build_parser() -> argparse.ArgumentParser:
                       help="SHA-256 bound suppressions (.aegis-allow.json); a changed file is never suppressed")
     _add_hosts(scan)
     _add_outputs(scan)
+    _add_policy(scan)
 
     diff = sub.add_parser("diff", help="capability creep between two versions")
     diff.add_argument("old")
     diff.add_argument("new")
     _add_hosts(diff)
     _add_outputs(diff)
+    _add_policy(diff)
 
     replay = sub.add_parser("replay-trace", help="turn a Linux strace log into a capability graph")
     replay.add_argument("trace")
@@ -111,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
     runner = sub.add_parser("gen-runner", help="write the rootless Linux detonation runner script")
     runner.add_argument("--out", required=True, metavar="FILE")
     runner.add_argument("cmd", nargs=argparse.REMAINDER, help="-- command to detonate")
+
+    signer = sub.add_parser("sign-lock", help="write a detached ECDSA P-256 signature (aegis.lock.sig) for a lock")
+    signer.add_argument("lock", metavar="AEGIS_LOCK_JSON")
+    signer.add_argument("--key-path", required=True, metavar="PEM_OUTSIDE_REPO")
+    signer.add_argument("--kid", required=True)
+    signer.add_argument("--out", default=SIG_NAME, metavar="FILE")
 
     det = sub.add_parser("detonation-cmd", help="print the rootless docker/podman command that detonates a tree")
     det.add_argument("target")
@@ -139,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     port.add_argument("--html-out", metavar="FILE", help="write the sealed single-page A4 executive HTML")
     port.add_argument("--json", action="store_true")
     port.add_argument("--strict-launchers", action="store_true")
+    _add_policy(port)
     _add_license_gate(port)
 
     doctor = sub.add_parser("doctor", help="deterministic self-check (python, dependencies, lock schema, demo)")
@@ -159,7 +181,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _emit(payload: dict[str, Any], args: argparse.Namespace) -> int:
+def _emit(payload: dict[str, Any], args: argparse.Namespace, policy: Policy | None = None) -> int:
+    if policy is not None:
+        payload = apply_policy(payload, policy)
     if args.sarif:
         _write(args.sarif, json.dumps(to_sarif(payload), indent=2, sort_keys=True) + "\n")
     if args.html:
@@ -175,7 +199,19 @@ def _emit(payload: dict[str, Any], args: argparse.Namespace) -> int:
     return EXIT_CODES[payload["verdict"]]
 
 
-def _run_lock(args: argparse.Namespace, hosts: frozenset[str]) -> int:
+def _signature_checked(payload: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    ok, detail = verify_signature(load_lock(args.lock), args.sig, args.pub_key)
+    if ok:
+        return payload
+    finding = {"rule_id": "AEGIS-LOCK-SIGNATURE-INVALID", "severity": "critical", "capability": None,
+               "message": f"LOCK_SIGNATURE_INVALID: {detail}", "path": Path(args.lock).name, "line": 1,
+               "evidence": detail[:100]}
+    findings = [*payload["findings"], finding]
+    return {**payload, "verdict": BLOCK_PR, "findings": findings, "owasp_asi": asi_summary(findings),
+            "reasons": [*payload["reasons"], f"LOCK_SIGNATURE_INVALID: {detail}"]}
+
+
+def _run_lock(args: argparse.Namespace, hosts: frozenset[str], policy: Policy | None = None) -> int:
     strict = bool(args.strict_launchers)
     if args.command == "lock":
         lock = build_lock(args.path, hosts, strict)
@@ -187,7 +223,10 @@ def _run_lock(args: argparse.Namespace, hosts: frozenset[str]) -> int:
                          f"verdict={lock['graph']['verdict']} seal={lock['seal']}\n")
         return 0
     result, table, graph = verify_lock(args.path, load_lock(args.lock), hosts, strict)
-    return _emit(lock_payload(graph, result, table), args)
+    payload = lock_payload(graph, result, table)
+    if args.sig:
+        payload = _signature_checked(payload, args)
+    return _emit(payload, args, policy)
 
 
 def _run_license(args: argparse.Namespace) -> int:
@@ -210,6 +249,9 @@ def _run_license(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     hosts = frozenset(getattr(args, "allow_host", []) or [])
+    policy = load_policy(args.policy) if getattr(args, "policy", None) else None
+    if policy is not None:
+        hosts = hosts | policy.allowed_registries
     if args.command == "license":
         return _run_license(args)
     if args.command == "verify-lock":
@@ -217,7 +259,11 @@ def _run(args: argparse.Namespace) -> int:
         if denied is not None:
             return denied
     if args.command in ("lock", "verify-lock"):
-        return _run_lock(args, hosts)
+        return _run_lock(args, hosts, policy)
+    if args.command == "sign-lock":
+        document = sign_lock(args.lock, args.key_path, args.kid, args.out)
+        sys.stdout.write(f"signature written: {args.out} kid={document['kid']} seal={document['seal']}\n")
+        return 0
     if args.command == "init":
         report = run_init(args.path, apply=args.apply, force=args.force_overwrite)
         if args.json:
@@ -238,7 +284,9 @@ def _run(args: argparse.Namespace) -> int:
         denied = _license_gate(args, ["audit-portfolio", *(["strict-launchers"] if args.strict_launchers else [])])
         if denied is not None:
             return denied
-        payload = audit_portfolio(args.paths, strict_launchers=args.strict_launchers)
+        payload = audit_portfolio(args.paths, strict_launchers=args.strict_launchers, allowed_hosts=hosts)
+        if policy is not None:
+            payload = apply_policy(payload, policy)
         if args.html_out:
             _write(args.html_out, to_html(payload))
         if args.json:
@@ -290,11 +338,12 @@ def _run(args: argparse.Namespace) -> int:
             graph = apply_allowlist(graph, args.path, load_allowlist(args.allowlist))
         if args.out_graph:
             _write(args.out_graph, graph.to_json())
-        return _emit(scan_payload(graph), args)
+        return _emit(scan_payload(graph), args, policy)
     if args.command == "diff":
         old = load_graph(args.old, allowed_hosts=hosts, strict_launchers=args.strict_launchers)
         new = load_graph(args.new, allowed_hosts=hosts, strict_launchers=args.strict_launchers)
-        return _emit(diff_payload(old, new, diff_graphs(old, new, strict_launchers=args.strict_launchers)), args)
+        return _emit(diff_payload(old, new, diff_graphs(old, new, strict_launchers=args.strict_launchers)), args,
+                     policy)
     if args.command == "replay-trace":
         trace = Path(args.trace)
         graph = trace_to_graph(trace.read_text(encoding="utf-8", errors="replace"),

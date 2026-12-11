@@ -68,6 +68,7 @@ def test_host_argument_injection_is_rejected(tmp_path, bad):
         build_run_args(bad, tmp_path / "o", ["true"])
     with pytest.raises(SpecError):
         build_run_args(tmp_path, bad, ["true"])
+    assert not (tmp_path / "o").exists()
 
 
 def test_runtime_image_and_command_validation(tmp_path):

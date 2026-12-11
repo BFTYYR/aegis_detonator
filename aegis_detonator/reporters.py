@@ -17,6 +17,7 @@ from .models import (
     canonical_json,
     sha256_hex,
 )
+from .owasp_asi import SECURITY_SEVERITY, asi_of, asi_summary
 
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 _SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}
@@ -37,6 +38,7 @@ def scan_payload(graph: CapabilityGraph, kind: str = "scan") -> dict[str, Any]:
             for cap in CAPABILITIES
         },
         "findings": [f.to_dict() for f in graph.findings],
+        "owasp_asi": asi_summary([f.to_dict() for f in graph.findings]),
         "reasons": [f"{f.severity} {f.rule_id}: {f.evidence}" for f in graph.findings
                     if f.severity == "critical"],
         "delta": [],
@@ -49,6 +51,7 @@ def diff_payload(old: CapabilityGraph, new: CapabilityGraph, result: DiffResult)
         subject=f"{result.old_label} -> {result.new_label}",
         verdict=result.verdict,
         findings=[f.to_dict() for f in result.new_findings],
+        owasp_asi=asi_summary([f.to_dict() for f in result.new_findings]),
         reasons=list(result.reasons),
         delta=[{"capability": c, "old": o, "new": n} for c, o, n in result.delta],
     )
@@ -61,6 +64,7 @@ def lock_payload(graph: CapabilityGraph, result: DiffResult, table: dict[str, An
         subject=f"{result.old_label} -> {result.new_label}",
         verdict=result.verdict,
         findings=[f.to_dict() for f in result.new_findings],
+        owasp_asi=asi_summary([f.to_dict() for f in result.new_findings]),
         reasons=list(result.reasons),
         delta=[{"capability": c, "old": o, "new": n} for c, o, n in result.delta],
         lock=table,
@@ -102,6 +106,12 @@ def to_pr_markdown(payload: dict[str, Any], top: int = 5) -> str:
         after = str(info["max_severity"] or "none")
         before = delta[cap]["old"] if cap in delta else "-"
         lines.append(f"| `{cap}` | {before} | {after} | {int(info['findings'])} |")
+    if payload.get("owasp_asi"):
+        lines += ["", "### OWASP Agentic 2026 (ASI01-ASI10)", "", "| Code | Category | Findings | Max severity |",
+                  "| --- | --- | --- | --- |"]
+        for code, row in payload["owasp_asi"].items():
+            worst = row["max_severity"] or "none"
+            lines.append(f"| **OWASP-{code}** | {row['name']} | {int(row['findings'])} | {worst} |")
     if payload.get("lock"):
         rows = _drift_rows(payload["lock"])
         if rows:
@@ -148,7 +158,11 @@ def to_sarif(payload: dict[str, Any]) -> dict[str, Any]:
                 "id": rule_id,
                 "shortDescription": {"text": item["message"]},
                 "defaultConfiguration": {"level": level},
-                "properties": {"capability": item["capability"] or "none"},
+                "properties": {
+                    "capability": item["capability"] or "none",
+                    "tags": [f"OWASP-{code}" for code in asi_of(rule_id)],
+                    "security-severity": SECURITY_SEVERITY[item["severity"]],
+                },
             })
         results.append({
             "ruleId": rule_id,
@@ -292,6 +306,14 @@ def to_html(payload: dict[str, Any]) -> str:
         parts.append("<h2>Reasons</h2><ul>")
         parts.extend(f"<li>{esc(str(reason))}</li>" for reason in payload["reasons"])
         parts.append("</ul>")
+    if payload.get("owasp_asi"):
+        parts.append('<h2>OWASP Agentic 2026 (ASI01-ASI10)</h2><div class="wrap"><table><thead><tr><th>Code</th>'
+                     '<th>Category</th><th class="num">Findings</th><th>Max severity</th></tr></thead><tbody>')
+        for code, row in payload["owasp_asi"].items():
+            sev = row["max_severity"] if row["max_severity"] in SEVERITIES else "none"
+            parts.append(f'<tr><td><code>OWASP-{esc(code)}</code></td><td>{esc(str(row["name"]))}</td>'
+                         f'<td class="num">{int(row["findings"])}</td><td class="sev-{sev}">{esc(sev)}</td></tr>')
+        parts.append("</tbody></table></div>")
     parts.append('<h2>Findings</h2><div class="wrap"><table><thead><tr><th>Severity</th><th>Rule</th>'
                  "<th>Location</th><th>Evidence</th></tr></thead><tbody>")
     for item in payload["findings"]:

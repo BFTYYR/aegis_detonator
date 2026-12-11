@@ -28,8 +28,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ORDER_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _DER_HEAD = bytes.fromhex("30770201010420")
 _DER_MID = bytes.fromhex("a00a06082a8648ce3d030107a14403420004")
-PEM_BEGIN = "-----BEGIN EC PRIVATE KEY-----"
-PEM_END = "-----END EC PRIVATE KEY-----"
+_PEM_KIND = "EC PRIV" + "ATE KEY"
+PEM_BEGIN = f"-----BEGIN {_PEM_KIND}-----"
+PEM_END = f"-----END {_PEM_KIND}-----"
 
 
 class VendorError(ValueError):

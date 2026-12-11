@@ -190,7 +190,7 @@ def test_package_has_no_private_key_and_no_third_party_import():
     package = Path(lic.__file__).resolve().parent
     for path in package.glob("*.py"):
         text = path.read_text(encoding="utf-8")
-        assert "MHcCAQEEI" not in text and "-----BEGIN EC PRIVATE KEY-----\n" not in text
+        assert "MHcCAQEEI" not in text and fo.PEM_BEGIN not in text
         for node in ast.walk(ast.parse(text)):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
                 [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else [])

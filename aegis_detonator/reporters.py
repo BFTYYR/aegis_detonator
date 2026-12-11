@@ -269,6 +269,9 @@ border:1px solid #bbb;padding:6px}
 """
 
 
+_TITLES = {"diff": "Security diff report", "portfolio": "Portfolio security audit"}
+
+
 def to_html(payload: dict[str, Any]) -> str:
     esc = html.escape
     seal = seal_of(payload)
@@ -280,7 +283,7 @@ def to_html(payload: dict[str, Any]) -> str:
         f"<title>{esc(TOOL_NAME)} security diff report</title>",
         f'<meta name="aegis-seal-sha256" content="{seal}">',
         f"<style>{_CSS}</style></head><body><main>",
-        f"<h1>Security {'diff' if payload['kind'] == 'diff' else 'capability'} report</h1>",
+        f"<h1>{_TITLES.get(payload['kind'], 'Security capability report')}</h1>",
         f"<p>Subject: <code>{esc(str(payload['subject']))}</code></p>",
         f'<p><span class="verdict v-{esc(verdict.lower())}">VERDICT: {esc(verdict)}</span></p>',
         f"<p>Tool {esc(TOOL_NAME)} {esc(TOOL_VERSION)} &middot; kind {esc(str(payload['kind']))}</p>",
@@ -295,6 +298,14 @@ def to_html(payload: dict[str, Any]) -> str:
             f"<td>{esc(str(info['max_severity'] or 'none'))}</td></tr>"
         )
     parts.append("</tbody></table></div>")
+    if payload.get("repos"):
+        parts.append('<h2>Repositories</h2><div class="wrap"><table><thead><tr><th>Repository</th><th>Verdict</th>'
+                     '<th class="num">Findings</th><th class="num">Critical</th></tr></thead><tbody>')
+        for repo in payload["repos"]:
+            parts.append(f"<tr><td><code>{esc(str(repo['name']))}</code></td><td>{esc(str(repo['verdict']))}</td>"
+                         f'<td class="num">{int(repo["findings"])}</td>'
+                         f'<td class="num">{int(repo["critical"])}</td></tr>')
+        parts.append("</tbody></table></div>")
     if payload["delta"]:
         parts.append('<h2>Capability delta</h2><div class="wrap"><table><thead><tr><th>Capability</th>'
                      "<th>Old</th><th>New</th></tr></thead><tbody>")

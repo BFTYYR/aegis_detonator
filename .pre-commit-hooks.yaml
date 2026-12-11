@@ -1,0 +1,14 @@
+- id: aegis-scan
+  name: AEGIS-DETONATOR scan
+  description: Block commits whose tree gains an exfiltration, execution or supply-chain capability.
+  entry: aegis scan .
+  language: python
+  pass_filenames: false
+  always_run: true
+- id: aegis-verify-lock
+  name: AEGIS-DETONATOR verify-lock
+  description: Block rug-pulls against the committed aegis.lock.json.
+  entry: aegis verify-lock . --lock aegis.lock.json
+  language: python
+  pass_filenames: false
+  always_run: true

@@ -116,6 +116,17 @@ python -m ruff check .
 python -B -m aegis_detonator self-demo --json
 ```
 
+### v1.5
+
+- Open core: the scanner stays free. `aegis license verify|status` check an offline `AG1.` token (ECDSA P-256, pure
+  standard library, no network). `--require-license` on `bom`, `verify-lock` and `audit-portfolio` gates
+  team/enterprise features; without it nothing changes. No private key is in this repository
+  (`python -m tools.fulfill_order keygen|issue` refuse paths inside a git work tree).
+- `action.yml` (GitHub Marketplace composite action) and `.pre-commit-hooks.yaml`; see
+  `docs/DEPLOYMENT_AND_PRICING.md`.
+- `aegis audit-portfolio DIR... [--html-out FILE] [--json]`: one verdict, one OWASP Agentic matrix, one A4 page.
+- `aegis.lock/1` is unchanged (golden vector still `216991f8...224c`).
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

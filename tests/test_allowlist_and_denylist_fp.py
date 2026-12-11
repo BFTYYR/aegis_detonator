@@ -136,10 +136,10 @@ def test_cli_scan_allowlist_flag(tmp_path, capsys):
 
 def test_v12_bundle_is_clean_and_its_sha256_matches(tmp_path):
     info = build_bundle(REPO, tmp_path, TOOL_VERSION)
-    assert TOOL_VERSION == "1.4.1" and info["clean"] is True
-    assert Path(str(info["path"])).name == "aegis_detonator_v1.4.1_portable.zip"
+    assert TOOL_VERSION == "1.5.0" and info["clean"] is True
+    assert Path(str(info["path"])).name == "aegis_detonator_v1.5.0_portable.zip"
     digest = hashlib.sha256(Path(str(info["path"])).read_bytes()).hexdigest()
-    assert (tmp_path / SUMS_NAME).read_text(encoding="utf-8") == f"{digest}  aegis_detonator_v1.4.1_portable.zip\n"
+    assert (tmp_path / SUMS_NAME).read_text(encoding="utf-8") == f"{digest}  aegis_detonator_v1.5.0_portable.zip\n"
     with zipfile.ZipFile(str(info["path"])) as archive:
         names = archive.namelist()
     assert "aegis_detonator/jsguard.py" in names and "docs/AEGIS_LOCK_SCHEMA_V1.md" in names

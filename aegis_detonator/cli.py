@@ -17,6 +17,7 @@ from .diff_engine import diff_graphs, load_graph
 from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
 from .models import BLOCK_PR, EXIT_CODES, TOOL_NAME, TOOL_VERSION
 from .onboarding import run_doctor, run_init
+from .portfolio import audit_portfolio
 from .reporters import diff_payload, lock_payload, scan_payload, to_html, to_pr_markdown, to_sarif, to_text
 from .scanners import scan_path
 from .trace_replay import render_runner_script, trace_to_graph
@@ -123,6 +124,13 @@ def build_parser() -> argparse.ArgumentParser:
     bom.add_argument("--verify", metavar="BOM", help="compare BOM with the directory; exit 2 on any drift")
     _add_license_gate(bom)
 
+    port = sub.add_parser("audit-portfolio", help="scan several repositories into one verdict and A4 report")
+    port.add_argument("paths", nargs="+", metavar="DIR")
+    port.add_argument("--html-out", metavar="FILE", help="write the sealed single-page A4 executive HTML")
+    port.add_argument("--json", action="store_true")
+    port.add_argument("--strict-launchers", action="store_true")
+    _add_license_gate(port)
+
     doctor = sub.add_parser("doctor", help="deterministic self-check (python, dependencies, lock schema, demo)")
     doctor.add_argument("--json", action="store_true")
 
@@ -216,6 +224,22 @@ def _run(args: argparse.Namespace) -> int:
             else:
                 sys.stdout.write(f"  written: {', '.join(report['written']) or 'nothing'}\n")
         return EXIT_CODES[BLOCK_PR] if report["refused"] else 0
+    if args.command == "audit-portfolio":
+        denied = _license_gate(args, ["audit-portfolio", *(["strict-launchers"] if args.strict_launchers else [])])
+        if denied is not None:
+            return denied
+        payload = audit_portfolio(args.paths, strict_launchers=args.strict_launchers)
+        if args.html_out:
+            _write(args.html_out, to_html(payload))
+        if args.json:
+            sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+        else:
+            sys.stdout.write(f"portfolio: verdict={payload['verdict']} repos={len(payload['repos'])} "
+                             f"findings={len(payload['findings'])}\n")
+            for repo in payload["repos"]:
+                sys.stdout.write(f"  {repo['verdict']:<8} {repo['name']} findings={repo['findings']} "
+                                 f"critical={repo['critical']}\n")
+        return EXIT_CODES[payload["verdict"]]
     if args.command == "bom":
         denied = _license_gate(args, ["bom"])
         if denied is not None:

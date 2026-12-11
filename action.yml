@@ -1,0 +1,96 @@
+name: "AEGIS-DETONATOR Gate"
+description: "Deterministic zero-RCE capability gate for AI skills, MCP configs and npm/PyPI trees. Blocks the PR on BLOCK_PR."
+author: "AEGIS-DETONATOR"
+branding:
+  icon: "shield"
+  color: "gray-dark"
+
+inputs:
+  mode:
+    description: "scan, verify-lock or bom"
+    required: false
+    default: "scan"
+  path:
+    description: "Directory to analyse"
+    required: false
+    default: "."
+  lock-file:
+    description: "Lock file for verify-lock mode"
+    required: false
+    default: "aegis.lock.json"
+  strict-launchers:
+    description: "true makes unpinned npx/uvx launchers BLOCK_PR (enterprise)"
+    required: false
+    default: "false"
+  sarif-out:
+    description: "Write SARIF 2.1.0 here (scan and verify-lock)"
+    required: false
+    default: ""
+  pr-markdown-out:
+    description: "Write the pull-request markdown comment here (scan and verify-lock)"
+    required: false
+    default: ""
+  bom-out:
+    description: "Write the CycloneDX AI-BOM here (bom mode)"
+    required: false
+    default: "aegis.cdx.json"
+
+outputs:
+  verdict:
+    description: "ALLOW, WARN or BLOCK_PR"
+    value: ${{ steps.gate.outputs.verdict }}
+  critical-count:
+    description: "Number of critical findings"
+    value: ${{ steps.gate.outputs.critical-count }}
+  sarif-path:
+    description: "Path of the SARIF file, empty when none was requested"
+    value: ${{ steps.gate.outputs.sarif-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run AEGIS-DETONATOR
+      id: gate
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        AEGIS_MODE: ${{ inputs.mode }}
+        AEGIS_TARGET: ${{ inputs.path }}
+        AEGIS_LOCK_FILE: ${{ inputs.lock-file }}
+        AEGIS_STRICT: ${{ inputs.strict-launchers }}
+        AEGIS_SARIF: ${{ inputs.sarif-out }}
+        AEGIS_MD: ${{ inputs.pr-markdown-out }}
+        AEGIS_BOM: ${{ inputs.bom-out }}
+      run: |
+        set -u
+        export PYTHONPATH="$ACTION_PATH"
+        result="${RUNNER_TEMP:-/tmp}/aegis-result.json"
+        args=()
+        [ "$AEGIS_STRICT" = "true" ] && args+=(--strict-launchers)
+        case "$AEGIS_MODE" in
+          scan)
+            [ -n "$AEGIS_SARIF" ] && args+=(--sarif "$AEGIS_SARIF")
+            [ -n "$AEGIS_MD" ] && args+=(--md "$AEGIS_MD")
+            python -B -m aegis_detonator scan "$AEGIS_TARGET" --json "${args[@]}" > "$result" || code=$?
+            ;;
+          verify-lock)
+            [ -n "$AEGIS_SARIF" ] && args+=(--sarif "$AEGIS_SARIF")
+            [ -n "$AEGIS_MD" ] && args+=(--md "$AEGIS_MD")
+            python -B -m aegis_detonator verify-lock "$AEGIS_TARGET" --lock "$AEGIS_LOCK_FILE" --json "${args[@]}" > "$result" || code=$?
+            ;;
+          bom)
+            python -B -m aegis_detonator bom "$AEGIS_TARGET" --out "$AEGIS_BOM" || code=$?
+            python -B -m aegis_detonator scan "$AEGIS_TARGET" --json "${args[@]}" > "$result" || true
+            ;;
+          *)
+            echo "aegis: unknown mode: $AEGIS_MODE" >&2
+            exit 64
+            ;;
+        esac
+        code="${code:-0}"
+        python -B -m aegis_detonator.actionio --result "$result" --sarif-path "$AEGIS_SARIF" --github-output "${GITHUB_OUTPUT:-/dev/null}"
+        if [ "$code" -eq 2 ] || [ "$code" -ge 64 ]; then
+          echo "aegis: gate failed with exit code $code" >&2
+          exit "$code"
+        fi
+        exit 0

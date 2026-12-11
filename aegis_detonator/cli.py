@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .allowlist import apply_allowlist, load_allowlist
+from .bom import bom_to_json, build_bom, verify_bom, write_bom
 from .bundle import build_bundle
 from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
@@ -97,6 +98,11 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--force-overwrite", action="store_true", help="overwrite files that already exist")
     init.add_argument("--json", action="store_true")
 
+    bom = sub.add_parser("bom", help="CycloneDX 1.6 AI-BOM of skills, MCP servers and dependencies")
+    bom.add_argument("path")
+    bom.add_argument("--out", metavar="FILE", help="write the .cdx.json (stdout when omitted)")
+    bom.add_argument("--verify", metavar="BOM", help="compare BOM with the directory; exit 2 on any drift")
+
     doctor = sub.add_parser("doctor", help="deterministic self-check (python, dependencies, lock schema, demo)")
     doctor.add_argument("--json", action="store_true")
 
@@ -156,6 +162,22 @@ def _run(args: argparse.Namespace) -> int:
             else:
                 sys.stdout.write(f"  written: {', '.join(report['written']) or 'nothing'}\n")
         return EXIT_CODES[BLOCK_PR] if report["refused"] else 0
+    if args.command == "bom":
+        if args.verify:
+            report = verify_bom(args.verify, args.path)
+            for label in ("added", "removed", "changed"):
+                for ref in report[label]:
+                    sys.stdout.write(f"  {label:<8} {ref}\n")
+            sys.stdout.write(f"bom verify: {'OK' if report['ok'] else 'DRIFT'} components={report['components']}\n")
+            return 0 if report["ok"] else EXIT_CODES[BLOCK_PR]
+        document = build_bom(args.path)
+        if args.out:
+            write_bom(document, args.out)
+            sys.stdout.write(f"bom written: {args.out} components={len(document['components'])} "
+                             f"serial={document['serialNumber']}\n")
+        else:
+            sys.stdout.write(bom_to_json(document))
+        return 0
     if args.command == "doctor":
         result = run_doctor()
         if args.json:

@@ -76,6 +76,18 @@ capabilities and low-severity growth are allowed.
 * **`aegis doctor --json`**: Python version, zero external imports, the `AEGIS_LOCK_SCHEMA_V1` golden vector and the
   built-in demo, as deterministic JSON.
 
+### v1.4 additions
+
+* **OWASP Top 10 for Agentic Applications 2026.** Every rule maps to `ASI01`-`ASI10` (`aegis_detonator/owasp_asi.py`).
+  SARIF rules carry `OWASP-ASI0x` tags and `security-severity`; the PR markdown and the A4 HTML report show a
+  ten-row breakdown; the JSON payload has an `owasp_asi` object.
+* **`aegis bom DIR --out app.cdx.json`**: deterministic CycloneDX 1.6 AI-BOM (skills, MCP servers, Python and Node
+  dependencies, SHA-256, purl, `aegis:*` properties). `aegis bom --verify app.cdx.json DIR` exits 2 on any added,
+  removed or changed component. MCP `env` values never enter the BOM.
+* **Cross-file chains.** `AEGIS-SKILL-LINKED-SCRIPT-RISK`: a `SKILL.md` that references a script with serious
+  findings is `BLOCK_PR` even when the skill text is clean. `AEGIS-CROSSFILE-EXFIL-CHAIN`: a secret read in one Python
+  module and a network call in another, connected through the local import graph, is `BLOCK_PR`.
+
 ## Outputs
 
 * **SARIF 2.1.0** for GitHub Code Scanning (`validate_sarif` checks the emitted subset).

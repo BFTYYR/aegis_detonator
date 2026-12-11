@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
+from .crossfile import analyze_crossfile
 from .denylist import downgrade_deny_list
 from .jsguard import JS_SUFFIXES, analyze_js
 from .models import (
@@ -959,6 +960,8 @@ def scan_path(
                 findings.extend(scan_launchers(text, rel, markdown=True))
             elif suffix in SHELL_SUFFIXES:
                 findings.extend(scan_launchers(text, rel, markdown=False))
+
+    findings.extend(analyze_crossfile(texts, findings))
 
     for skill_rel, disabled in skills:
         prefix = posixpath.dirname(skill_rel)

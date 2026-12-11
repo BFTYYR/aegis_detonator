@@ -67,11 +67,15 @@ def destructive_text(command: str) -> str | None:
     return None
 
 
-def analyze_python_threats(text: str, rel: str) -> list[Finding]:
+Signal = tuple[int, str]
+
+
+def python_scan(text: str, rel: str) -> tuple[Signal | None, Signal | None, list[Finding]]:
+    """(secret read, network call, destructive findings) of one Python file; all empty when it does not parse."""
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return []
+        return None, None, []
     secret: tuple[int, str] | None = None
     net: tuple[int, str] | None = None
     found: list[Finding] = []
@@ -114,6 +118,11 @@ def analyze_python_threats(text: str, rel: str) -> list[Finding]:
             found.append(Finding("AEGIS-DESTRUCTIVE-CALL", "critical", "fs_write",
                                  "shutil.rmtree on a root or home target", rel, line,
                                  normalize_evidence(f"rmtree({_consts(node)[0]})")))
+    return secret, net, found
+
+
+def analyze_python_threats(text: str, rel: str) -> list[Finding]:
+    secret, net, found = python_scan(text, rel)
     if secret and net:
         found.append(Finding("AEGIS-EXFIL-SECRET-NET", "critical", "network_egress",
                              "Secret read and outbound network call in the same script (exfiltration)", rel,

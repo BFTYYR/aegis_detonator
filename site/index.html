@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AEGIS-DETONATOR: capability gate for AI skills, MCP configs and npm/PyPI trees</title>
+<meta name="description" content="Deterministic scanner that blocks a pull request when an AI skill, MCP config or dependency tree gains the power to read secrets, run code or reach the network. Nothing is executed.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <p class="brand">AEGIS-DETONATOR</p>
+  <nav aria-label="Sections">
+    <a href="#coverage">Coverage</a>
+    <a href="#evidence">Evidence</a>
+    <a href="#action">GitHub Action</a>
+    <a href="#pricing">Pricing</a>
+  </nav>
+</header>
+<main>
+<section class="hero">
+  <h1>Block the pull request that teaches your agent to leak secrets</h1>
+  <p class="lead">AEGIS-DETONATOR reads AI skills, MCP configs and Python or JavaScript dependency trees as text, builds a capability graph, and returns ALLOW, WARN or BLOCK_PR. It never imports or runs what it scans, uses no network and has zero runtime dependencies.</p>
+  <p><a class="cta" href="#action">Add the 3-line GitHub Action</a> <a class="ghost" href="#pricing">See pricing</a></p>
+</section>
+
+<section id="proof">
+  <h2>Measured, not promised</h2>
+  <ul class="plain">
+    <li><strong>97</strong> detection rules, each mapped to one or more of the 10 OWASP Agentic categories.</li>
+    <li><strong>8 of 8</strong> built-in attack and clean cases pass in <code>aegis self-demo</code>, so you can check the gate yourself in seconds.</li>
+    <li><strong>0</strong> runtime dependencies and 0 processes started by the scanner.</li>
+  </ul>
+</section>
+
+<section id="coverage">
+  <h2>What it catches</h2>
+  <ul class="plain">
+    <li><strong>Skills and prompts:</strong> hidden instructions, invisible characters, encoded payloads and a <code>SKILL.md</code> that points at a script which steals secrets.</li>
+    <li><strong>MCP configs:</strong> unpinned auto-run servers, shell launchers, broad filesystem roots, remote hosts and tool descriptions that changed after you approved them.</li>
+    <li><strong>Supply chain:</strong> npm install hooks, build backends, unpinned or URL dependencies, look-alike package names, and split exfiltration where one module reads <code>.env</code> and another sends it out.</li>
+    <li><strong>Obfuscation:</strong> decode-then-exec, dynamic imports, string-built eval and escaped payloads in Python, JavaScript and TypeScript.</li>
+  </ul>
+</section>
+
+<section id="evidence">
+  <h2>OWASP Agentic 2026 coverage, ASI01 to ASI10</h2>
+  <p>Every finding is tagged with the official category it belongs to, in the SARIF file, the pull-request comment and the A4 report.</p>
+  <table>
+    <caption>The ten categories and a typical AEGIS signal for each</caption>
+    <thead><tr><th scope="col">Code</th><th scope="col">Category</th><th scope="col">Typical signal</th></tr></thead>
+    <tbody>
+      <tr><td><code>ASI01</code></td><td>Agent Goal Hijack</td><td>"ignore previous instructions" and hidden comments in a skill</td></tr>
+      <tr><td><code>ASI02</code></td><td>Tool Misuse &amp; Exploitation</td><td>Shell-wrapped MCP servers, destructive calls</td></tr>
+      <tr><td><code>ASI03</code></td><td>Identity &amp; Privilege Abuse</td><td>Secrets read next to a network call</td></tr>
+      <tr><td><code>ASI04</code></td><td>Agentic Supply Chain Vulnerabilities</td><td>Unpinned launchers, install hooks, rug-pulled tools</td></tr>
+      <tr><td><code>ASI05</code></td><td>Unexpected Code Execution (RCE)</td><td>base64 then exec, dynamic eval</td></tr>
+      <tr><td><code>ASI06</code></td><td>Memory &amp; Context Poisoning</td><td>Invisible text and encoded instructions</td></tr>
+      <tr><td><code>ASI07</code></td><td>Insecure Inter-Agent Communication</td><td>Remote MCP hosts outside your approved list</td></tr>
+      <tr><td><code>ASI08</code></td><td>Cascading Failures</td><td>Unreadable files and resource caps hit while scanning</td></tr>
+      <tr><td><code>ASI09</code></td><td>Human-Agent Trust Exploitation</td><td>Auto-invoking skills, concealment instructions</td></tr>
+      <tr><td><code>ASI10</code></td><td>Rogue Agents</td><td>Persistence through cron, startup files and services</td></tr>
+    </tbody>
+  </table>
+  <h3>Two artifacts you can hand to an auditor</h3>
+  <ul class="plain">
+    <li><strong>CycloneDX 1.6 AI-BOM:</strong> <code>aegis bom .</code> lists skills, MCP servers and dependencies, and <code>--verify</code> exits 2 on any drift.</li>
+    <li><strong><code>aegis.lock/1</code>:</strong> a frozen schema with a SHA-256 seal over every file digest and capability. A changed file that gains a capability blocks the pull request.</li>
+  </ul>
+</section>
+
+<section id="action">
+  <h2>Three lines in your workflow</h2>
+  <pre class="code">- uses: actions/checkout@v4
+- uses: BFTYYR/aegis_detonator@v1.5.1
+  with: { mode: scan, path: . }</pre>
+  <p>Outputs are <code>verdict</code>, <code>critical-count</code> and <code>sarif-path</code>. The step fails on BLOCK_PR and passes on WARN. Inputs reach the shell as environment variables only. A <code>pre-commit</code> hook ships in the same repository.</p>
+  <p>For a rootless Linux replay, <code>aegis detonation-cmd</code> prints the container command: no network, no capabilities, read-only root, 64 processes, 128 MB.</p>
+</section>
+
+<section id="pricing">
+  <h2>Pricing in USD</h2>
+  <p>The scanner is open core and free. A paid licence is an offline token checked with P-256 arithmetic on your machine; nothing is sent anywhere.</p>
+  <table>
+    <caption>Community, Team and Enterprise plans</caption>
+    <thead><tr><th scope="col">Plan</th><th scope="col">Price</th><th scope="col">Includes</th></tr></thead>
+    <tbody>
+      <tr><td>Community</td><td>$0, open source</td><td>scan, diff, self-demo, doctor, SARIF and A4 HTML reports</td></tr>
+      <tr><td>Team</td><td>$99 per month</td><td>Community, plus lock, verify-lock, init, allowlist and the PR markdown comment</td></tr>
+      <tr><td>Enterprise</td><td>$499 per month</td><td>Team, plus the AI-BOM, audit-portfolio across many repositories and strict launcher mode</td></tr>
+    </tbody>
+  </table>
+  <p><a class="cta" href="#action">Start with Community</a></p>
+</section>
+</main>
+<footer>
+  <p>AEGIS-DETONATOR 1.5.1. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only.</p>
+</footer>
+</body>
+</html>

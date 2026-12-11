@@ -127,6 +127,16 @@ python -B -m aegis_detonator self-demo --json
 - `aegis audit-portfolio DIR... [--html-out FILE] [--json]`: one verdict, one OWASP Agentic matrix, one A4 page.
 - `aegis.lock/1` is unchanged (golden vector still `216991f8...224c`).
 
+### v1.5.1
+
+- `aegis detonation-cmd <dir> [--out-dir D] [--runtime docker|podman] -- <command>` prints the rootless container
+  command (`sandbox/Dockerfile.detonator`, `sandbox/detonate_entrypoint.sh`): no network, no capabilities, read-only
+  root, 64 pids, 128 MB, no-new-privileges, user 65532. The trace lands in `/out/trace.log`; feed it to
+  `aegis replay-trace`. The module only builds the argument list; it starts nothing.
+- `python -B -m tools.embed_pubkey --pub-pem <public key PEM outside the repo> [--apply]` checks a NIST P-256 public
+  key and embeds it as `VENDOR_PUBLIC_KEY_HEX` (dry run by default; private keys and repo paths are refused).
+- `site/index.html` + `site/styles.css`: static product page (no script, no external request).
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

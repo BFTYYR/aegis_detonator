@@ -180,6 +180,6 @@ def test_site_is_self_contained_and_covers_the_asi_matrix_and_pricing():
     assert "@import" not in css and "url(" not in css and "http" not in css
     for code, name in ASI_NAMES.items():
         assert f"<code>{code}</code>" in raw and name.replace("&", "&amp;") in raw
-    for needle in ("$0", "$99", "$499", "CycloneDX 1.6", "aegis.lock/1", "BFTYYR/aegis_detonator@v1.6.0",
+    for needle in ("$0", "$99", "$499", "CycloneDX 1.6", "aegis.lock/1", "BFTYYR/aegis_detonator@v1.6.1",
                    "aegis detonation-cmd"):
         assert needle in raw

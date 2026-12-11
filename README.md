@@ -148,6 +148,12 @@ python -B -m aegis_detonator self-demo --json
   `aegis verify-lock DIR --lock aegis.lock.json --sig aegis.lock.sig --pub-key <public key>`: detached ECDSA P-256;
   a re-sealed forged lock exits 2 (`LOCK_SIGNATURE_INVALID`). The lock file and `aegis.lock/1` are unchanged.
 
+### v1.6.1
+
+- A minified one-line `package-lock.json` above 64 KB (and up to 4 MB) is parsed with a bounded `json.loads`
+  (at most 10 000 packages) instead of ending in a false `AEGIS-RESOURCE-CAP`. Larger files and non-JSON lockfiles keep
+  the 4 MB / 50 000-line ceilings.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

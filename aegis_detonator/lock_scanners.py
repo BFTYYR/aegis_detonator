@@ -137,8 +137,58 @@ def _npm_name(key: str) -> str:
     return key.rpartition("node_modules/")[2] if "node_modules/" in key else key
 
 
+MAX_MINIFIED_PACKAGES = 10_000
+MAX_MINIFIED_DEPTH = 64
+
+
+def _scan_minified_lock(path: Path, rel: str, allowed: frozenset[str], squat: Squat,
+                        out: list[Finding]) -> list[Finding]:
+    """One-line package-lock.json (<= 4 MB, checked by the caller): bounded json.loads, <= 10 000 packages."""
+    try:
+        data = json.loads(path.read_bytes().decode("utf-8", errors="replace"))
+    except (ValueError, RecursionError) as exc:
+        raise _Capped(f"minified lockfile is not parseable JSON ({exc.__class__.__name__})") from exc
+    if not isinstance(data, dict):
+        raise _Capped("minified lockfile is not a JSON object")
+    work: list[tuple[dict, int]] = []
+    for key in ("packages", "dependencies"):
+        block = data.get(key)
+        if isinstance(block, dict):
+            work.append((block, 0))
+    count = 0
+    while work:
+        block, depth = work.pop()
+        for key, value in block.items():
+            if not isinstance(value, dict) or (key == "" and depth == 0):
+                continue
+            count += 1
+            if count > MAX_MINIFIED_PACKAGES:
+                raise _Capped(f"more than {MAX_MINIFIED_PACKAGES} packages in a minified lockfile")
+            entry = Entry(_npm_name(key), 1, "npm")
+            resolved, integrity, version = value.get("resolved"), value.get("integrity"), value.get("version")
+            if isinstance(resolved, str):
+                entry.urls.append(resolved)
+                entry.needs_integrity = resolved.startswith(("http://", "https://"))
+            if isinstance(version, str) and version.startswith(GIT_PREFIXES):
+                entry.urls.append(version)
+            if isinstance(integrity, str):
+                entry.integrity = integrity
+            entry.install_script = value.get("hasInstallScript") is True
+            out.extend(entry_findings(entry, rel, allowed, squat))
+            if len(out) > MAX_LOCK_FINDINGS:
+                raise _Capped(f"more than {MAX_LOCK_FINDINGS} findings")
+            nested = value.get("dependencies")
+            if isinstance(nested, dict) and depth < MAX_MINIFIED_DEPTH:
+                work.append((nested, depth + 1))
+    return out
+
+
 def scan_package_lock(path: Path, rel: str, allowed: frozenset[str], squat: Squat,
-                   out: list[Finding]) -> list[Finding]:
+                      out: list[Finding]) -> list[Finding]:
+    with path.open("rb") as handle:
+        head = handle.readline(MAX_LINE_BYTES + 1)
+    if len(head) > MAX_LINE_BYTES and not head.endswith(b"\n"):
+        return _scan_minified_lock(path, rel, allowed, squat, out)
     stack: list[tuple[int, str, Entry | None]] = []  # (indent, kind, entry)
 
     def flush(item: tuple[int, str, Entry | None]) -> None:

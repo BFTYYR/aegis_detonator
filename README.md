@@ -137,6 +137,17 @@ python -B -m aegis_detonator self-demo --json
   key and embeds it as `VENDOR_PUBLIC_KEY_HEX` (dry run by default; private keys and repo paths are refused).
 - `site/index.html` + `site/styles.css`: static product page (no script, no external request).
 
+### v1.6.0
+
+- Lockfile audit (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `poetry.lock`, `uv.lock`), streamed with ceilings
+  (4 MB, 50 000 lines): `AEGIS-LOCK-RESOLVED-HOST`, `-GIT-UNPINNED`, `-INTEGRITY-MISSING`, `-INSTALL-SCRIPT`, plus slopsquatting
+  of transitive names. All map to OWASP ASI04.
+- `--policy aegis.policy.json` (`aegis.policy/1`: `fail_on`, `allowed_registries`, `blocked_capabilities`,
+  `require_owasp_zero`, `max_warn_count`) on `scan`, `diff`, `verify-lock`, `audit-portfolio`; an invalid policy exits 64.
+- `aegis sign-lock aegis.lock.json --key-path <pem outside repo> --kid <id> --out aegis.lock.sig` and
+  `aegis verify-lock DIR --lock aegis.lock.json --sig aegis.lock.sig --pub-key <public key>`: detached ECDSA P-256;
+  a re-sealed forged lock exits 2 (`LOCK_SIGNATURE_INVALID`). The lock file and `aegis.lock/1` are unchanged.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

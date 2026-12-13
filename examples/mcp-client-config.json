@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "aegis": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-B", "-m", "aegis_detonator", "mcp-serve", "--root", "."]
+    }
+  }
+}

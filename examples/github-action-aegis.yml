@@ -1,0 +1,44 @@
+# Aegis gate for a pull request: an offline supply-chain and AI-skill check.
+# Copy to .github/workflows/aegis.yml and vendor the aegis_detonator/ folder next to the workflow's working tree
+# (or install the portable release zip). The scanner needs only Python 3.12: no pip install, no network access, and
+# it never imports or runs the files it reads. Pin the action tags to commit SHAs in production.
+name: aegis
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  aegis:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Scan skills, MCP configs and dependency trees (exit 2 = BLOCK_PR, 1 = WARN)
+        run: |
+          set +e
+          python -B -m aegis_detonator scan . --sarif aegis.sarif --md aegis-comment.md --json > aegis.json
+          code=$?
+          cat aegis-comment.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -ge 2 ]; then exit "$code"; fi
+      - name: Verify the committed lock (rug-pull and signature check)
+        if: ${{ hashFiles('aegis.lock.json') != '' }}
+        run: |
+          set +e
+          if [ -f aegis.lock.sig ] && [ -f aegis.pub ]; then
+            python -B -m aegis_detonator verify-lock . --lock aegis.lock.json --sig aegis.lock.sig --pub-key aegis.pub --sarif aegis-lock.sarif
+          else
+            python -B -m aegis_detonator verify-lock . --lock aegis.lock.json --sarif aegis-lock.sarif
+          fi
+          code=$?
+          if [ "$code" -ge 2 ]; then exit "$code"; fi
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: aegis.sarif

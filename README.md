@@ -154,6 +154,16 @@ python -B -m aegis_detonator self-demo --json
   (at most 10 000 packages) instead of ending in a false `AEGIS-RESOURCE-CAP`. Larger files and non-JSON lockfiles keep
   the 4 MB / 50 000-line ceilings.
 
+### v1.7.0
+
+- `aegis mcp-serve --root DIR`: a read-only MCP stdio server (newline-delimited JSON-RPC 2.0, no port, logs on stderr).
+  It speaks the stateless MCP `2026-07-28` flow (`server/discover`, `tools/list`, `tools/call` with no `initialize`) and the
+  legacy `2025-11-25` flow (`initialize` + `notifications/initialized`). Tools: `aegis_scan`, `aegis_verify_lock`,
+  `aegis_policy_check`. Every path is jailed inside `--root`; `..`, absolute paths outside the root, symlinks leaving it and
+  `.env*`, `secrets/`, `*.pem`, `*.key` are refused. Evidence snippets are never returned.
+- `examples/mcp-client-config.json` (Claude Code / Cursor stdio entry) and `examples/github-action-aegis.yml` (offline pull
+  request gate with `scan` and `verify-lock`), both checked by tests against the real CLI flags.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

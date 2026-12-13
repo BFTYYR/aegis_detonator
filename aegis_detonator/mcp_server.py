@@ -30,7 +30,7 @@ STATELESS_VERSION = "2026-07-28"
 LEGACY_VERSION = "2025-11-25"
 SUPPORTED_VERSIONS = [STATELESS_VERSION, LEGACY_VERSION]
 SERVER_META_KEY = "io.modelcontextprotocol/serverInfo"
-SERVER_INFO = {"name": "aegis-detonator", "title": "AEGIS-DETONATOR", "version": TOOL_VERSION}
+SERVER_INFO = {"name": "aegis-detonator", "title": "Aegis Detonator", "version": TOOL_VERSION}
 JSON_SCHEMA_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 PARSE_ERROR = -32700

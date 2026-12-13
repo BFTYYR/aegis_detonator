@@ -16,7 +16,7 @@ cover the command exits `2` (`TIER_INSUFFICIENT`, `EXPIRED`, `BAD_SIGNATURE` and
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: BFTYYR/aegis_detonator@v1.6.1
+- uses: BFTYYR/aegis_detonator@v1.7.0
   with: { mode: scan, path: . }
 ```
 
@@ -29,7 +29,7 @@ Inputs: `mode` (`scan`, `verify-lock`, `bom`), `path`, `lock-file`, `strict-laun
 ```yaml
 repos:
   - repo: https://github.com/BFTYYR/aegis_detonator
-    rev: v1.6.1
+    rev: v1.7.0
     hooks:
       - id: aegis-scan
       - id: aegis-verify-lock

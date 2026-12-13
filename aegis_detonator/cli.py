@@ -18,6 +18,7 @@ from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
 from .lock_signing import SIG_NAME, sign_lock, verify_signature
 from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
+from .mcp_server import serve
 from .models import BLOCK_PR, EXIT_CODES, TOOL_NAME, TOOL_VERSION
 from .onboarding import run_doctor, run_init
 from .owasp_asi import asi_summary
@@ -176,6 +177,9 @@ def build_parser() -> argparse.ArgumentParser:
     lic_status.add_argument("--pub-key", metavar="HEX_OR_FILE")
     lic_status.add_argument("--json", action="store_true")
 
+    mcp = sub.add_parser("mcp-serve", help="read-only MCP stdio server (2026-07-28, 2025-11-25) jailed in --root")
+    mcp.add_argument("--root", required=True, metavar="DIR", help="the only folder the tools may read")
+
     demo = sub.add_parser("self-demo", help="run the built-in positive and negative cases")
     demo.add_argument("--json", action="store_true")
     return parser
@@ -252,6 +256,8 @@ def _run(args: argparse.Namespace) -> int:
     policy = load_policy(args.policy) if getattr(args, "policy", None) else None
     if policy is not None:
         hosts = hosts | policy.allowed_registries
+    if args.command == "mcp-serve":
+        return serve(args.root)
     if args.command == "license":
         return _run_license(args)
     if args.command == "verify-lock":

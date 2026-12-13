@@ -128,7 +128,8 @@ def test_stdout_is_json_rpc_only_and_errors_follow_the_spec(world):
 
 def _junction_or_symlink(link: Path, target: Path) -> None:
     if os.name == "nt":  # a junction needs no privilege; list arguments, never a shell
-        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=False)
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, timeout=30,
+                              check=False)
         assert done.returncode == 0, done.stderr
     else:
         link.symlink_to(target, target_is_directory=True)

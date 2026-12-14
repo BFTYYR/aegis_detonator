@@ -1,4 +1,4 @@
-"""v1.7.0: the product page announces the MCP server and the signed lock, and stays static, offline and accessible."""
+"""v1.8.0: the product page announces the MCP server and the signed lock, and stays static, offline and accessible."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ CSS = (REPO / "site" / "styles.css").read_text(encoding="utf-8")
 
 def test_page_showcases_the_mcp_server_and_the_signed_lock():
     for needle in ('id="mcp"', "aegis mcp-serve --root .", "2026-07-28", "2025-11-25", "aegis_scan",
-                   "aegis_verify_lock", "aegis_policy_check", "ECDSA P-256", "AEGIS-DETONATOR 1.7.0",
-                   "aegis_detonator@v1.7.0", 'href="#mcp"'):
+                   "aegis_verify_lock", "aegis_policy_check", "ECDSA P-256", "AEGIS-DETONATOR 1.8.0",
+                   "aegis_detonator@v1.8.0", 'href="#mcp"'):
         assert needle in HTML, needle
     assert "1.6.1" not in HTML
 

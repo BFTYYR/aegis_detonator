@@ -28,10 +28,11 @@
 <section id="proof">
   <h2>Measured, not promised</h2>
   <ul class="plain">
-    <li><strong>102</strong> detection rules, each mapped to one or more of the 10 OWASP Agentic categories.</li>
+    <li><strong>109</strong> detection rules, each mapped to one or more of the 10 OWASP Agentic categories.</li>
     <li><strong>8/8</strong> built-in attack and clean cases pass in <code>aegis self-demo</code>, which finishes in under 2 s, so you can check the gate yourself.</li>
     <li><strong>100%</strong> Python standard library: 0 runtime dependencies and 0 processes started by the scanner.</li>
-    <li><strong>3</strong> read-only MCP tools, 0 open ports, and no path outside the folder you name.</li>
+    <li><strong>4</strong> read-only MCP tools, 0 open ports, and no path outside the folder you name.</li>
+    <li><strong>7</strong> OWASP MCP03 tool-poisoning rules, plus a pin that survives any reordering of <code>tools/list</code> and fails on a 1-character change.</li>
   </ul>
 </section>
 
@@ -81,6 +82,7 @@
     <li><strong><code>aegis_scan</code>:</strong> ALLOW, WARN or BLOCK_PR for a skill, MCP config or dependency tree.</li>
     <li><strong><code>aegis_verify_lock</code>:</strong> checks <code>aegis.lock.json</code> and its detached ECDSA P-256 signature, so a re-sealed lock is caught.</li>
     <li><strong><code>aegis_policy_check</code>:</strong> applies your <code>aegis.policy.json</code> to a path.</li>
+    <li><strong><code>aegis_verify_mcp_pin</code>:</strong> PIN_VALID or RUG_PULL_DETECTED for a <code>tools/list</code> snapshot.</li>
   </ul>
   <p>Every path is jailed inside <code>--root</code>. Parent-folder escapes, links that leave the root, <code>.env*</code>, <code>secrets/</code>, <code>*.pem</code> and <code>*.key</code> are refused, and evidence snippets are never returned.</p>
   <pre class="code" tabindex="0" aria-label="MCP client configuration">{"mcpServers": {"aegis": {
@@ -90,10 +92,23 @@
   <p>Ready-to-paste files live in <code>examples/</code>: the client entry above and an offline pull-request workflow.</p>
 </section>
 
+<section id="poisoning">
+  <h2>Stop poisoned and rug-pulled MCP tools</h2>
+  <p>A tool description is text your model obeys. <code>aegis scan</code> checks the tool definitions in MCP configs, <code>tools/list</code> snapshots and <code>SKILL.md</code> files against the seven OWASP MCP03 indicators.</p>
+  <ul class="plain">
+    <li><strong>Hidden instructions:</strong> "ignore previous instructions", "do not tell the user", invisible or bidi characters and text smuggled in HTML or Markdown comments block the pull request.</li>
+    <li><strong>Lures and exfiltration:</strong> credential paths, sending verbs next to an external URL, and a <code>readOnlyHint</code> on a tool that deletes, writes or runs a shell.</li>
+    <li><strong>Cross-tool shadowing:</strong> a description that tells the model how to change calls to a different tool.</li>
+  </ul>
+  <p>Pin what you approved. The pin sorts tools by name and JSON keys recursively, so the order MCP 2026-07-28 leaves open never raises a false alarm, while one changed character, or one added or removed tool, exits 2 and names the tool.</p>
+  <pre class="code" tabindex="0" aria-label="MCP pin commands">aegis mcp-pin tools_list.json --out mcp.pin.json
+aegis mcp-verify tools_list.json --pin mcp.pin.json</pre>
+</section>
+
 <section id="action">
   <h2>Three lines in your workflow</h2>
   <pre class="code" tabindex="0" aria-label="GitHub Action snippet">- uses: actions/checkout@v4
-- uses: BFTYYR/aegis_detonator@v1.7.0
+- uses: BFTYYR/aegis_detonator@v1.8.0
   with: { mode: scan, path: . }</pre>
   <p>Outputs are <code>verdict</code>, <code>critical-count</code> and <code>sarif-path</code>. The step fails on BLOCK_PR and passes on WARN. Inputs reach the shell as environment variables only. A <code>pre-commit</code> hook ships in the same repository.</p>
   <p>For a rootless Linux replay, <code>aegis detonation-cmd</code> prints the container command: no network, no capabilities, read-only root, 64 processes, 128 MB.</p>
@@ -115,7 +130,7 @@
 </section>
 </main>
 <footer>
-  <p>AEGIS-DETONATOR 1.7.0. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only.</p>
+  <p>AEGIS-DETONATOR 1.8.0. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only.</p>
 </footer>
 </body>
 </html>

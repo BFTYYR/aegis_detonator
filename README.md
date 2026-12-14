@@ -164,6 +164,19 @@ python -B -m aegis_detonator self-demo --json
 - `examples/mcp-client-config.json` (Claude Code / Cursor stdio entry) and `examples/github-action-aegis.yml` (offline pull
   request gate with `scan` and `verify-lock`), both checked by tests against the real CLI flags.
 
+### v1.8.0
+
+- OWASP MCP03 Tool Poisoning (`aegis_detonator/mcp_poison.py`): seven static rules over tool definitions found in MCP
+  configs, `tools/list` snapshots, server manifests and fenced JSON in `SKILL.md`, wired into `aegis scan` and the
+  `aegis_scan` MCP tool. `MCP03-IMPERATIVE`, `MCP03-HIDDEN-UNICODE`, `MCP03-COMMENT-SMUGGLE` and `MCP03-CROSS-SHADOW` are
+  critical (BLOCK_PR); `MCP03-SENSITIVE-PATH`, `MCP03-EXFIL-PATTERN` and `MCP03-ANNOTATION-MISMATCH` are high (WARN).
+  AEGIS's own `tools/list` raises none of them.
+- `aegis mcp-pin TOOLS_LIST_JSON --out mcp.pin.json` and `aegis mcp-verify TOOLS_LIST_JSON --pin mcp.pin.json [--json]`:
+  per-tool and aggregate SHA-256 over a canonical form (tools sorted by name, JSON keys sorted recursively, array order
+  kept). Reordering tools or keys is `PIN_VALID` (exit 0); a one-character change, an added or a removed tool is
+  `RUG_PULL_DETECTED` (exit 2) and names the tool. A hand-edited pin or a malformed input exits 64. The same check is the
+  read-only MCP tool `aegis_verify_mcp_pin`, jailed inside `--root`.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

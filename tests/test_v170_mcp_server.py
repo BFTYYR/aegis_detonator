@@ -67,7 +67,7 @@ def test_stateless_2026_07_28_discover_list_call_without_initialize(world):
     assert discover["supportedVersions"] == ["2026-07-28", "2025-11-25"]
     assert "tools" in discover["capabilities"] and discover["serverInfo"]["name"] == "aegis-detonator"
     tools = {t["name"]: t for t in replies[1]["result"]["tools"]}
-    assert set(tools) == {"aegis_scan", "aegis_verify_lock", "aegis_policy_check"}
+    assert set(tools) == {"aegis_scan", "aegis_verify_lock", "aegis_policy_check", "aegis_verify_mcp_pin"}
     for tool in tools.values():
         assert tool["inputSchema"]["$schema"] == "https://json-schema.org/draft/2020-12/schema"
         assert tool["inputSchema"]["additionalProperties"] is False
@@ -100,7 +100,7 @@ def test_legacy_2025_11_25_initialize_and_notifications_get_no_reply(world):
     assert replies[0]["result"]["protocolVersion"] == "2025-11-25"
     init = replies[0]["result"]
     assert init["serverInfo"]["name"] == "aegis-detonator" and "tools" in init["capabilities"]
-    assert replies[1]["result"] == {} and len(replies[2]["result"]["tools"]) == 3
+    assert replies[1]["result"] == {} and len(replies[2]["result"]["tools"]) == 4
     assert replies[3]["result"]["protocolVersion"] == "2025-11-25"
 
 

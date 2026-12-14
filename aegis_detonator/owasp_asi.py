@@ -97,6 +97,14 @@ RULE_ASI: dict[str, tuple[str, ...]] = {
     "AEGIS-MCP-SHELL": ("ASI02",),
     "AEGIS-MCP-STDIO": ("ASI02",),
     "AEGIS-MCP-UNPINNED": ("ASI04",),
+    # OWASP MCP03 tool poisoning (static indicators over tool definitions)
+    "MCP03-IMPERATIVE": ("ASI01", "ASI02"),
+    "MCP03-SENSITIVE-PATH": ("ASI03", "ASI02"),
+    "MCP03-EXFIL-PATTERN": ("ASI03", "ASI02"),
+    "MCP03-HIDDEN-UNICODE": ("ASI01", "ASI06"),
+    "MCP03-COMMENT-SMUGGLE": ("ASI01", "ASI06"),
+    "MCP03-CROSS-SHADOW": ("ASI02", "ASI07"),
+    "MCP03-ANNOTATION-MISMATCH": ("ASI02", "ASI09"),
     # Python obfuscation and execution
     "AEGIS-PY-CMDCLASS": ("ASI04",),
     "AEGIS-PY-CMDCLASS-EXEC": ("ASI04", "ASI05"),

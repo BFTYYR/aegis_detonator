@@ -24,6 +24,7 @@ from .crossfile import analyze_crossfile
 from .denylist import downgrade_deny_list
 from .jsguard import JS_SUFFIXES, analyze_js
 from .lock_scanners import LOCKFILE_NAMES, scan_lockfile
+from .mcp_poison import scan_manifest_text, scan_skill_tools
 from .models import (
     HIGH,
     MEDIUM,
@@ -921,11 +922,13 @@ def scan_path(
             hook_files |= hooks
         elif name == "skill.md":
             findings.extend(scan_text(text, rel, prose=True))
+            findings.extend(scan_skill_tools(text, rel))
             skills.append((rel, _skill_frontmatter_disables_model_invocation(text)))
             handled.add(rel)
         elif name in MCP_FILENAMES or name.endswith(".mcp.json"):
             mcp_findings, tools = scan_mcp(text, rel, allowed)
             findings.extend(mcp_findings)
+            findings.extend(scan_manifest_text(text, rel))
             mcp_tools.update(tools)
         elif name.startswith("requirements") and name.endswith(".txt"):
             findings.extend(scan_requirements(text, rel))
@@ -943,6 +946,8 @@ def scan_path(
         elif name == ".npmrc":
             findings.extend(scan_npmrc(text, rel, allowed))
             handled.add(rel)
+        elif name.endswith(".json"):
+            findings.extend(scan_manifest_text(text, rel))
     single = target.is_file()
     for rel, text in texts.items():
         if rel in handled:

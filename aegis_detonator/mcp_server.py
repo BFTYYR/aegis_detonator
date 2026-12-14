@@ -1,8 +1,8 @@
 """Read-only MCP stdio server: ``aegis mcp-serve --root DIR``.
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout. No port is opened, nothing leaves the machine, and stdout carries
-JSON-RPC messages only (logs go to stderr). Three tools, all jailed inside ``--root`` and all read-only:
-``aegis_scan``, ``aegis_verify_lock`` and ``aegis_policy_check``.
+JSON-RPC messages only (logs go to stderr). Four tools, all jailed inside ``--root`` and all read-only:
+``aegis_scan``, ``aegis_verify_lock``, ``aegis_policy_check`` and ``aegis_verify_mcp_pin``.
 
 Two protocol generations are served by the same loop. MCP ``2026-07-28`` is stateless: ``server/discover``,
 ``tools/list`` and ``tools/call`` work with no prior ``initialize``. MCP ``2025-11-25`` clients use ``initialize``
@@ -21,6 +21,7 @@ from typing import Any, BinaryIO, TextIO
 from .allowlist import apply_allowlist, load_allowlist
 from .lock_signing import verify_signature
 from .lockfile import load_lock, verify_lock
+from .mcp_pin import load_pin, load_tools, verify_pin
 from .models import BLOCK_PR, SEVERITY_RANK, TOOL_NAME, TOOL_VERSION
 from .policy_engine import apply_policy, load_policy
 from .reporters import lock_payload, scan_payload
@@ -171,6 +172,20 @@ def _tool_policy_check(root: Path, args: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def _tool_verify_mcp_pin(root: Path, args: dict[str, Any]) -> dict[str, Any]:
+    tools = load_tools(jail(root, args["tools"], want="file"))
+    result = verify_pin(tools, load_pin(jail(root, args["pin"], want="file")))
+    return {"verdict": result["verdict"], "tool_count": result["tool_count"],
+            "pinned_tool_count": result["pinned_tool_count"],
+            "added": [_clip(n) for n in result["added"][:MAX_LISTED_PATHS]],
+            "removed": [_clip(n) for n in result["removed"][:MAX_LISTED_PATHS]],
+            "changed": [{"name": _clip(c["name"]), "fields": [_clip(f) for f in c["fields"]]}
+                        for c in result["changed"][:MAX_LISTED_PATHS]],
+            "counts": {"added": len(result["added"]), "removed": len(result["removed"]),
+                       "changed": len(result["changed"])},
+            "aggregate": result["aggregate"], "pinned_aggregate": result["pinned_aggregate"]}
+
+
 def _schema(properties: dict[str, str], required: list[str]) -> dict[str, Any]:
     return {"$schema": JSON_SCHEMA_2020_12, "type": "object", "additionalProperties": False, "required": required,
             "properties": {name: {"type": "string", "minLength": 1, "maxLength": MAX_PATH_CHARS, "description": text}
@@ -181,9 +196,10 @@ _ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint"
 TOOLS: dict[str, dict[str, Any]] = {
     "aegis_scan": {
         "title": "Scan a path for dangerous capabilities",
-        "description": ("Statically scans a file or folder inside --root (AI skills, MCP configs, npm/PyPI trees) "
-                        "and returns ALLOW, WARN or BLOCK_PR with a findings summary. Nothing is executed and "
-                        "nothing leaves the machine."),
+        "description": ("Statically scans a file or folder inside --root (AI skills, MCP configs and tools/list "
+                        "snapshots, npm/PyPI trees, including the OWASP MCP03 tool-poisoning rules) and returns "
+                        "ALLOW, WARN or BLOCK_PR with a findings summary. Nothing is executed and nothing leaves "
+                        "the machine."),
         "inputSchema": _schema({"path": "Relative path inside --root (default '.')",
                                 "allowlist": "Optional .aegis-allow.json inside --root"}, []),
         "annotations": {"title": "Scan a path", **_ANNOTATIONS},
@@ -209,6 +225,17 @@ TOOLS: dict[str, dict[str, Any]] = {
                                 "path": "Target relative to --root (default '.')"}, ["policy"]),
         "annotations": {"title": "Check a policy", **_ANNOTATIONS},
         "handler": _tool_policy_check,
+    },
+    "aegis_verify_mcp_pin": {
+        "title": "Verify a tools/list snapshot against an MCP pin",
+        "description": ("Compares a tools/list JSON snapshot inside --root with an aegis.mcp-pin/1 file and returns "
+                        "PIN_VALID or RUG_PULL_DETECTED, naming every added, removed or changed tool. Tool order "
+                        "and JSON key order do not matter. Nothing is executed and nothing leaves the machine."),
+        "inputSchema": _schema({"tools": "tools/list JSON snapshot inside --root",
+                                "pin": "aegis.mcp-pin/1 file inside --root (from aegis mcp-pin)"},
+                               ["tools", "pin"]),
+        "annotations": {"title": "Verify an MCP pin", **_ANNOTATIONS},
+        "handler": _tool_verify_mcp_pin,
     },
 }
 

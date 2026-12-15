@@ -113,8 +113,8 @@ def test_portfolio_license_gate(tmp_path, capsys):
 
 def test_release_bundle_v150_names_and_sums(tmp_path):
     info = build_bundle(ROOT, tmp_path, TOOL_VERSION)
-    assert TOOL_VERSION == "1.8.0" and info["clean"] is True
-    assert Path(str(info["path"])).name == "aegis_detonator_v1.8.0_portable.zip"
+    assert TOOL_VERSION == "1.8.1" and info["clean"] is True
+    assert Path(str(info["path"])).name == "aegis_detonator_v1.8.1_portable.zip"
     (tmp_path / "aegis_detonator_v1.4.1_portable.zip").write_bytes(b"old")
     build_bundle(ROOT, tmp_path, TOOL_VERSION)
     sums = (tmp_path / SUMS_NAME).read_text(encoding="utf-8").splitlines()

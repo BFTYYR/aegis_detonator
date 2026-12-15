@@ -177,6 +177,21 @@ python -B -m aegis_detonator self-demo --json
   `RUG_PULL_DETECTED` (exit 2) and names the tool. A hand-edited pin or a malformed input exits 64. The same check is the
   read-only MCP tool `aegis_verify_mcp_pin`, jailed inside `--root`.
 
+### v1.8.1
+
+- `MCP03-ANNOTATION-MISMATCH` no longer fires on read-only analytics names (`execute_query`, `run_query`,
+  `execute_read`, `execute_select`, `search_records`): `exec`/`execute`/`run` only count with a process object
+  (`command`, `shell`, `script`, `code`, ...). `exec_shell`, `execute_command`, `run_bash`, `delete_user`, `write_file`
+  and `http_post` claiming `readOnlyHint: true` still fire.
+- `aegis scan-output FILE [--json]` and the read-only MCP tool `aegis_scan_output` (inline `text` or a file inside
+  `--root`): indirect prompt injection in a tool response (hidden zero-width/bidi characters, instructions smuggled in
+  comments, directives aimed at the model, tool-call hijacking). Clean JSON, logs, SQL and markdown score ALLOW.
+- Signed pins: `aegis mcp-pin TOOLS --out mcp.pin.json --sign-key KEY.pem [--sig-out mcp.pin.sig] [--kid LABEL]` writes
+  a detached ES256 signature (domain `aegis.mcp-pin.sig/1`) over the canonical pin. `aegis mcp-verify TOOLS --pin PIN
+  --sig SIG --pubkey KEY` returns `PIN_VERIFIED_SIGNED` (also for reordered tools or keys); with `--pubkey`, a missing,
+  forged or tampered signature or pin is `PIN_SIGNATURE_INVALID` (exit 2), never a downgrade to an unsigned pass.
+  Without `--pubkey` the 1.8.0 behaviour is unchanged. `aegis_verify_mcp_pin` accepts `sig_path` and `pubkey_path`.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

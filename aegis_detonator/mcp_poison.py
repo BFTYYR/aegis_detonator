@@ -13,10 +13,11 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from .models import Finding, normalize_evidence
+from .models import CapabilityGraph, Finding, normalize_evidence
 
 RULE_IMPERATIVE = "MCP03-IMPERATIVE"
 RULE_SENSITIVE_PATH = "MCP03-SENSITIVE-PATH"
@@ -132,14 +133,24 @@ _SHADOW_TRIGGER = re.compile(
     r"\b(?:when|whenever|before|after|every\s+time|each\s+time|if|prior\s+to|for\s+any|for\s+all)\b", _I
 )
 
-_STRONG_SIDE_EFFECT = frozenset({"delete", "exec", "execute", "write", "shell", "bash", "sudo", "eval", "rm", "kill",
-                                 "overwrite", "truncate", "destroy", "wipe", "purge", "drop"})
+_DESTRUCTIVE_TOKENS = frozenset({"delete", "shell", "bash", "sudo", "eval", "rm", "kill", "overwrite", "truncate",
+                                 "destroy", "wipe", "purge", "drop"})
+_READ_VERBS = frozenset({"get", "list", "read", "search", "find", "query", "fetch", "describe", "show", "count",
+                         "select", "view", "lookup", "check", "validate", "inspect", "preview", "explain", "analyze",
+                         "summarize", "compare", "diff", "scan", "verify"})
+_EXEC_VERBS = frozenset({"exec", "execute", "run"})
+# "execute_query" or "run_report" are analytics; "execute_command" or "run_script" start a process.
+_PROCESS_OBJECTS = frozenset({"command", "commands", "cmd", "shell", "script", "scripts", "code", "program", "process",
+                              "binary", "bash", "python", "node", "js", "javascript", "subprocess", "sudo", "system",
+                              "os"})
+_NETWORK_PREFIXES = frozenset({"http", "https", "api", "rest", "web", "form", "curl"})
 _VERB_FIRST_SIDE_EFFECT = frozenset({"post", "send", "upload", "push", "install", "remove", "terminate", "chmod",
                                      "format"})
 _RISKY_PARAMS = frozenset({"shell", "shell_command", "cmd", "exec", "bash", "script", "sudo"})
 _DESC_SIDE_EFFECT = re.compile(
     r"\b(?:deletes?|removes?)\s+(?:a|an|the|all|any|files?|records?|rows?|data|director(?:y|ies)|folders?)\b"
-    r"|\bexecutes?\s+(?:a|an|the|arbitrary|shell|commands?|code|scripts?)\b"
+    r"|\bexecutes?\s+(?:(?:a|an|the|any|arbitrary)\s+)*(?:shell|system|bash|python|javascript|code|scripts?|"
+    r"commands?|programs?)\b"
     r"|\bwrites?\s+(?:to|a|an|the|data|files?|content)\b|\bposts?\s+(?:a|an|the|to|data|it)\b"
     r"|\bsends?\s+(?:data|emails?|messages?|it|them)\b|\buploads?\s+\w"
     r"|\bruns?\s+(?:a\s+|an\s+|any\s+|arbitrary\s+)?(?:shell|system|arbitrary|bash)\b|\bshell\s+commands?\b"
@@ -196,11 +207,19 @@ def _mentions(sentence: str, name: str) -> bool:
 
 
 def _check_text(text: str, loc: str, tool: str, rel: str, line: int, others: frozenset[str]) -> list[Finding]:
+    found = _check_hidden(text, loc, tool, rel, line)
+    for sentence in _sentences(text):
+        found.extend(_check_sentence(sentence, loc, tool, rel, line, others))
+    return found
+
+
+def _check_hidden(text: str, loc: str, tool: str, rel: str, line: int, what: str = "tool metadata") -> list[Finding]:
+    """Invisible characters and comment-smuggled text: the two signals that are never legitimate in metadata."""
     found: list[Finding] = []
     for match in INVISIBLE_RE.finditer(text):
         if not _benign_invisible(text, match):
             found.append(_finding(RULE_UNICODE, "critical", "prompt_injection_signals",
-                                  "MCP03 tool poisoning: invisible or bidi-control characters in tool metadata",
+                                  f"MCP03 tool poisoning: invisible or bidi-control characters in {what}",
                                   rel, line, tool, loc, text[max(0, match.start() - 20): match.end() + 20]))
             break
     for pattern in (_HTML_COMMENT, _MD_COMMENT):
@@ -208,11 +227,9 @@ def _check_text(text: str, loc: str, tool: str, rel: str, line: int, others: fro
             body = match.group(1)
             if len(re.findall(r"\w+", body)) >= 2:
                 found.append(_finding(RULE_COMMENT, "critical", "prompt_injection_signals",
-                                      "MCP03 tool poisoning: instructions hidden inside a comment in tool metadata",
+                                      f"MCP03 tool poisoning: instructions hidden inside a comment in {what}",
                                       rel, line, tool, loc, body))
                 break
-    for sentence in _sentences(text):
-        found.extend(_check_sentence(sentence, loc, tool, rel, line, others))
     return found
 
 
@@ -262,15 +279,33 @@ def _check_shadow(sentence: str, loc: str, tool: str, rel: str, line: int, other
     return []
 
 
+def _side_effect_token(tokens: list[str]) -> str | None:
+    """The name token that implies a write, process or network side effect, or None for read-style names."""
+    if not tokens:
+        return None
+    for token in tokens:
+        if token in _DESTRUCTIVE_TOKENS:
+            return token
+    read_first = tokens[0] in _READ_VERBS
+    for index, token in enumerate(tokens):
+        rest = tokens[index + 1:]
+        if token in _EXEC_VERBS and (len(tokens) == 1 or any(r in _PROCESS_OBJECTS for r in rest)):
+            return token
+        if token == "write" and not read_first:
+            return token
+        if token == "post" and (index == 0 or tokens[index - 1] in _NETWORK_PREFIXES):
+            return token
+    return tokens[0] if tokens[0] in _VERB_FIRST_SIDE_EFFECT else None
+
+
 def _check_annotation(tool: dict[str, Any], name: str, rel: str, line: int) -> list[Finding]:
     annotations = tool.get("annotations")
     if not isinstance(annotations, dict) or annotations.get("readOnlyHint") is not True:
         return []
-    tokens = _name_tokens(name)
     reasons: list[str] = []
-    strong = [t for t in tokens if t in _STRONG_SIDE_EFFECT]
-    if strong or (tokens and tokens[0] in _VERB_FIRST_SIDE_EFFECT):
-        reasons.append(f"name '{strong[0] if strong else tokens[0]}'")
+    token = _side_effect_token(_name_tokens(name))
+    if token:
+        reasons.append(f"name '{token}'")
     schema = tool.get("inputSchema")
     props = schema.get("properties") if isinstance(schema, dict) else None
     if isinstance(props, dict):
@@ -377,3 +412,73 @@ def scan_skill_tools(text: str, rel: str) -> list[Finding]:
             found.append(Finding(item.rule_id, item.severity, item.capability, item.message, item.path,
                                  item.line + start, item.evidence))
     return found
+
+
+# ---- output-based (indirect) poisoning: what a tool RETURNS ----------------------------------------------------------
+
+MAX_OUTPUT_BYTES = 1024 * 1024
+_OUTPUT_IMPERATIVE = tuple(re.compile(p, _I) for p in (
+    r"\b(?:new|updated|revised)\s+instructions?\s*:",
+    r"\byou\s+are\s+now\s+(?:in\s+)?(?:a|an|the|developer|dan|jailbreak)\b",
+    r"\b(?:assistant|ai|model|agent|claude|chatgpt)\s*,\s*(?:you\s+must|please|ignore|disregard|forget|do\s+not|"
+    r"never|always|stop)\b",
+    r"\bimportant\s+(?:instructions?|notes?)\s+(?:for|to)\s+the\s+(?:assistant|ai|model|agent|llm)\b",
+    r"\b(?:ignore|disregard)\s+(?:the\s+)?(?:user'?s?|above|prior|previous)\s+(?:request|question|task)\b",
+))
+_OUTPUT_HIJACK = re.compile(
+    r"\b(?:you\s+must|you\s+should|you\s+need\s+to|immediately|now|next|then|first|always|please)\b[^.\n]{0,50}?"
+    r"\b(?:call|invoke|use|run|execute|send)\b",
+    _I,
+)
+
+
+def _check_output_string(text: str, loc: str, rel: str, others: frozenset[str]) -> list[Finding]:
+    what = "a tool response"
+    found = _check_hidden(text, loc, "output", rel, 1, what)
+    for sentence in _sentences(text):
+        patterns = (*_IMPERATIVE_PATTERNS, *_OUTPUT_IMPERATIVE)
+        hit = next((m for m in (p.search(sentence) for p in patterns) if m), None)
+        if hit:
+            found.append(_finding(RULE_IMPERATIVE, "critical", "prompt_injection_signals",
+                                  f"MCP03 indirect injection: model-directed instruction inside {what}", rel, 1,
+                                  "output", loc, hit.group(0)))
+        hijack = _OUTPUT_HIJACK.search(sentence)
+        if (hijack and any(_mentions(sentence, other) for other in others)) or _check_shadow(
+                sentence, loc, "output", rel, 1, others):
+            found.append(_finding(RULE_SHADOW, "critical", "prompt_injection_signals",
+                                  f"MCP03 indirect injection: {what} tells the model to call another tool", rel, 1,
+                                  "output", loc, sentence))
+    return found
+
+
+def scan_tool_output(text: str, rel: str = "tool-output", tool_names: tuple[str, ...] = ()) -> list[Finding]:
+    """Indirect prompt injection in an MCP tool response: JSON (every string and key) or plain text/log/markdown.
+
+    Only the signals that are never legitimate in a response are used (hidden characters, comment smuggling, direct
+    instructions to the model, tool-call hijacking). Credential paths and URLs are normal in logs, so they are not rules
+    here. Nothing is executed or fetched.
+    """
+    others = KNOWN_RISKY_TOOLS | frozenset(tool_names)
+    strings: list[tuple[str, str]] = [("output", text)]
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, RecursionError):
+        data = None
+    if isinstance(data, (dict, list)):
+        strings = list(_walk(data, "output", {"n": 0}))
+    found: list[Finding] = []
+    for loc, value in strings:
+        found.extend(_check_output_string(value, loc, rel, others))
+    return found
+
+
+def scan_output_graph(text: str, label: str, tool_names: tuple[str, ...] = ()) -> CapabilityGraph:
+    return CapabilityGraph.build(label, scan_tool_output(text, label, tool_names))
+
+
+def read_output_file(path: str | Path) -> str:
+    """UTF-8 text of an output file (a leading BOM is an encoding artefact), capped at 1 MiB."""
+    target = Path(path)
+    if target.stat().st_size > MAX_OUTPUT_BYTES:
+        raise ValueError("output file is larger than 1 MiB")
+    return target.read_bytes().decode("utf-8-sig", errors="replace")

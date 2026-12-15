@@ -21,7 +21,8 @@ from typing import Any, BinaryIO, TextIO
 from .allowlist import apply_allowlist, load_allowlist
 from .lock_signing import verify_signature
 from .lockfile import load_lock, verify_lock
-from .mcp_pin import load_pin, load_tools, verify_pin
+from .mcp_pin import evaluate, load_tools
+from .mcp_poison import read_output_file, scan_output_graph
 from .models import BLOCK_PR, SEVERITY_RANK, TOOL_NAME, TOOL_VERSION
 from .policy_engine import apply_policy, load_policy
 from .reporters import lock_payload, scan_payload
@@ -172,10 +173,28 @@ def _tool_policy_check(root: Path, args: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def _tool_scan_output(root: Path, args: dict[str, Any]) -> dict[str, Any]:
+    if ("text" in args) == ("path" in args):
+        raise Refused("give exactly one of text (inline tool output) or path (a file inside --root)")
+    if "text" in args:
+        text, label = args["text"], "inline-output"
+    else:
+        target = jail(root, args["path"], want="file")
+        text, label = read_output_file(target), _rel(root, target)
+    return _summary(scan_payload(scan_output_graph(text, label), kind="tool-output"))
+
+
 def _tool_verify_mcp_pin(root: Path, args: dict[str, Any]) -> dict[str, Any]:
     tools = load_tools(jail(root, args["tools"], want="file"))
-    result = verify_pin(tools, load_pin(jail(root, args["pin"], want="file")))
+    pin_path = jail(root, args["pin"], want="file")
+    if "sig_path" in args and "pubkey_path" not in args:
+        raise Refused("sig_path needs pubkey_path: a public key file inside --root")
+    sig_path = jail(root, args["sig_path"], want="file") if "sig_path" in args else None
+    key = _read_key(jail(root, args["pubkey_path"], want="file")) if "pubkey_path" in args else None
+    result = evaluate(tools, pin_path, sig_path, key)
     return {"verdict": result["verdict"], "tool_count": result["tool_count"],
+            "signature": {**result["signature"], "detail": _clip(result["signature"]["detail"])}
+            if "signature" in result else {"checked": False},
             "pinned_tool_count": result["pinned_tool_count"],
             "added": [_clip(n) for n in result["added"][:MAX_LISTED_PATHS]],
             "removed": [_clip(n) for n in result["removed"][:MAX_LISTED_PATHS]],
@@ -186,10 +205,11 @@ def _tool_verify_mcp_pin(root: Path, args: dict[str, Any]) -> dict[str, Any]:
             "aggregate": result["aggregate"], "pinned_aggregate": result["pinned_aggregate"]}
 
 
-def _schema(properties: dict[str, str], required: list[str]) -> dict[str, Any]:
+def _schema(properties: dict[str, str], required: list[str], limits: dict[str, int] | None = None) -> dict[str, Any]:
+    limits = limits or {}
     return {"$schema": JSON_SCHEMA_2020_12, "type": "object", "additionalProperties": False, "required": required,
-            "properties": {name: {"type": "string", "minLength": 1, "maxLength": MAX_PATH_CHARS, "description": text}
-                           for name, text in properties.items()}}
+            "properties": {name: {"type": "string", "minLength": 1, "maxLength": limits.get(name, MAX_PATH_CHARS),
+                                  "description": text} for name, text in properties.items()}}
 
 
 _ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
@@ -230,12 +250,28 @@ TOOLS: dict[str, dict[str, Any]] = {
         "title": "Verify a tools/list snapshot against an MCP pin",
         "description": ("Compares a tools/list JSON snapshot inside --root with an aegis.mcp-pin/1 file and returns "
                         "PIN_VALID or RUG_PULL_DETECTED, naming every added, removed or changed tool. Tool order "
-                        "and JSON key order do not matter. Nothing is executed and nothing leaves the machine."),
+                        "and JSON key order do not matter. With sig_path and pubkey_path it also checks the detached "
+                        "ECDSA P-256 mcp.pin.sig and returns PIN_VERIFIED_SIGNED or PIN_SIGNATURE_INVALID; a public "
+                        "key without a valid signature is never downgraded to an unsigned pass. Nothing is executed "
+                        "and nothing leaves the machine."),
         "inputSchema": _schema({"tools": "tools/list JSON snapshot inside --root",
-                                "pin": "aegis.mcp-pin/1 file inside --root (from aegis mcp-pin)"},
+                                "pin": "aegis.mcp-pin/1 file inside --root (from aegis mcp-pin)",
+                                "sig_path": "Detached mcp.pin.sig inside --root",
+                                "pubkey_path": "Public key (hex or PEM) file inside --root, not named .pem or .key"},
                                ["tools", "pin"]),
         "annotations": {"title": "Verify an MCP pin", **_ANNOTATIONS},
         "handler": _tool_verify_mcp_pin,
+    },
+    "aegis_scan_output": {
+        "title": "Scan an MCP tool response for indirect prompt injection",
+        "description": ("Statically checks the text a tool returned, given inline or as a file inside --root, for "
+                        "hidden zero-width or bidi characters, instructions smuggled in comments, directives aimed at "
+                        "the model and attempts to make it call another tool. Returns ALLOW or BLOCK_PR. Nothing is "
+                        "executed and nothing leaves the machine."),
+        "inputSchema": _schema({"text": "Tool output to check, inline (up to 64 KB)",
+                                "path": "Output file inside --root (up to 1 MiB)"}, [], {"text": 65536}),
+        "annotations": {"title": "Scan a tool output", **_ANNOTATIONS},
+        "handler": _tool_scan_output,
     },
 }
 
@@ -270,6 +306,8 @@ def _check_arguments(schema: dict[str, Any], args: object) -> dict[str, Any]:
     for name, value in args.items():
         if not isinstance(value, str):
             raise _RpcError(INVALID_PARAMS, f"argument {name} must be a string")
+        if len(value) > props[name]["maxLength"]:
+            raise _RpcError(INVALID_PARAMS, f"argument {name} is longer than {props[name]['maxLength']} characters")
     return args
 
 

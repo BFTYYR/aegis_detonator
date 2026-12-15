@@ -18,7 +18,21 @@ from .demo import run_self_demo
 from .diff_engine import diff_graphs, load_graph
 from .lock_signing import SIG_NAME, sign_lock, verify_signature
 from .lockfile import LOCK_NAME, build_lock, load_lock, lock_to_json, verify_lock, write_atomic
-from .mcp_pin import EXIT_FOR, PIN_NAME, build_pin, load_pin, load_tools, pin_to_json, render_text, verify_pin
+from .mcp_pin import (
+    DEFAULT_KID,
+    EXIT_FOR,
+    PIN_NAME,
+    build_pin,
+    evaluate,
+    load_tools,
+    pin_to_json,
+    render_text,
+    sign_pin,
+)
+from .mcp_pin import (
+    SIG_NAME as PIN_SIG_NAME,
+)
+from .mcp_poison import read_output_file, scan_output_graph
 from .mcp_server import serve
 from .models import BLOCK_PR, EXIT_CODES, TOOL_NAME, TOOL_VERSION
 from .onboarding import run_doctor, run_init
@@ -184,11 +198,21 @@ def build_parser() -> argparse.ArgumentParser:
     pin = sub.add_parser("mcp-pin", help="pin a tools/list snapshot (order-independent SHA-256 per tool)")
     pin.add_argument("tools", metavar="TOOLS_LIST_JSON")
     pin.add_argument("--out", default=PIN_NAME, metavar="FILE", help=f"pin file to write (default {PIN_NAME})")
+    pin.add_argument("--sign-key", metavar="PEM_OUTSIDE_REPO", help="P-256 private key PEM: also write a signature")
+    pin.add_argument("--sig-out", metavar="FILE", help=f"signature file (default {PIN_SIG_NAME} next to --out)")
+    pin.add_argument("--kid", metavar="LABEL", help=f"key label inside the signature (default {DEFAULT_KID})")
 
     mverify = sub.add_parser("mcp-verify", help="RUG_PULL_DETECTED when a tool was added, removed or changed")
     mverify.add_argument("tools", metavar="TOOLS_LIST_JSON")
     mverify.add_argument("--pin", required=True, metavar="FILE", help="aegis.mcp-pin/1 file from mcp-pin")
+    mverify.add_argument("--sig", metavar="FILE", help="detached mcp.pin.sig; needs --pubkey")
+    mverify.add_argument("--pubkey", "--pub-key", dest="pubkey", metavar="HEX_OR_FILE",
+                         help="P-256 public key (PEM, hex or a file): signed, no-downgrade verification")
     mverify.add_argument("--json", action="store_true")
+
+    scan_out = sub.add_parser("scan-output", help="indirect prompt injection inside an MCP tool response or log")
+    scan_out.add_argument("file", metavar="OUTPUT_FILE")
+    scan_out.add_argument("--json", action="store_true")
 
     demo = sub.add_parser("self-demo", help="run the built-in positive and negative cases")
     demo.add_argument("--json", action="store_true")
@@ -270,14 +294,28 @@ def _run(args: argparse.Namespace) -> int:
         return serve(args.root)
     if args.command == "mcp-pin":
         pin_doc = build_pin(load_tools(args.tools))
+        if not args.sign_key and (args.sig_out or args.kid):
+            raise ValueError("--sig-out and --kid need --sign-key")
         write_atomic(args.out, pin_to_json(pin_doc))
         sys.stdout.write(f"mcp pin written: {args.out} tools={pin_doc['tool_count']} "
                          f"aggregate={pin_doc['aggregate']}\n")
+        if args.sign_key:
+            sig_out = args.sig_out or str(Path(args.out).with_name(PIN_SIG_NAME))
+            document = sign_pin(args.out, args.sign_key, args.kid or DEFAULT_KID, sig_out)
+            sys.stdout.write(f"mcp pin signature written: {sig_out} kid={document['kid']} "
+                             f"pin_sha256={document['pin_sha256']}\n")
         return 0
     if args.command == "mcp-verify":
-        outcome = verify_pin(load_tools(args.tools), load_pin(args.pin))
+        outcome = evaluate(load_tools(args.tools), args.pin, args.sig,
+                           None if args.pubkey is None else licensing.read_public_key(args.pubkey))
         sys.stdout.write(json.dumps(outcome, indent=2, sort_keys=True) + "\n" if args.json else render_text(outcome))
         return EXIT_FOR[outcome["verdict"]]
+    if args.command == "scan-output":
+        graph = scan_output_graph(read_output_file(args.file), Path(args.file).name)
+        payload = scan_payload(graph, kind="tool-output")
+        sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n" if args.json
+                         else to_text(payload))
+        return EXIT_CODES[payload["verdict"]]
     if args.command == "license":
         return _run_license(args)
     if args.command == "verify-lock":

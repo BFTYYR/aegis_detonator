@@ -122,18 +122,16 @@ def _message_digest(seal: str, lock_schema: str, kid: str) -> bytes:
     return hashlib.sha256(_DOMAIN + body.encode("utf-8")).digest()
 
 
-def sign_lock(lock_path: str | Path, key_path: str | Path, kid: str, out_path: str | Path) -> dict[str, Any]:
-    """Write the detached signature; ``lock_path`` is only read."""
-    if not KID_RE.fullmatch(kid):
-        raise SigningError("kid must match [A-Za-z0-9._-]{1,64}")
-    if Path(out_path).resolve() == Path(lock_path).resolve():
-        raise SigningError("refused: the signature must be a different file than the lock")
+def load_signing_key(key_path: str | Path) -> int:
+    """Scalar of a P-256 signing key PEM that lives outside this repository and outside any git work tree."""
     key_file = _outside_repo(key_path)
     if not key_file.is_file():
         raise SigningError(f"signing key not found: {key_file}")
-    priv = private_from_pem(key_file.read_text(encoding="utf-8"))
-    lock = load_lock(lock_path)  # also checks the lock's own seal
-    digest = _message_digest(lock["seal"], lock["schema"], kid)
+    return private_from_pem(key_file.read_text(encoding="utf-8"))
+
+
+def sign_digest(priv: int, digest: bytes) -> bytes:
+    """Deterministic (RFC 6979) ECDSA P-256 signature over a 32-byte digest, as 64 bytes ``r || s``."""
     k = _rfc6979_k(priv, digest)
     point = lic.scalar_mult(k, lic.G)
     if point is None:
@@ -142,8 +140,25 @@ def sign_lock(lock_path: str | Path, key_path: str | Path, kid: str, out_path: s
     s = pow(k, -1, lic.N) * (int.from_bytes(digest, "big") + r * priv) % lic.N
     if r == 0 or s == 0:
         raise SigningError("degenerate signature")
+    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+def verify_digest(public: tuple[int, int], digest: bytes, signature: bytes) -> bool:
+    return len(signature) == 64 and lic.ecdsa_verify(public, digest, int.from_bytes(signature[:32], "big"),
+                                                     int.from_bytes(signature[32:], "big"))
+
+
+def sign_lock(lock_path: str | Path, key_path: str | Path, kid: str, out_path: str | Path) -> dict[str, Any]:
+    """Write the detached signature; ``lock_path`` is only read."""
+    if not KID_RE.fullmatch(kid):
+        raise SigningError("kid must match [A-Za-z0-9._-]{1,64}")
+    if Path(out_path).resolve() == Path(lock_path).resolve():
+        raise SigningError("refused: the signature must be a different file than the lock")
+    priv = load_signing_key(key_path)
+    lock = load_lock(lock_path)  # also checks the lock's own seal
+    signature = sign_digest(priv, _message_digest(lock["seal"], lock["schema"], kid))
     document = {"alg": "ES256", "kid": kid, "lock_schema": lock["schema"], "schema": SIG_SCHEMA, "seal": lock["seal"],
-                "signature": lic.b64u_encode(r.to_bytes(32, "big") + s.to_bytes(32, "big"))}
+                "signature": lic.b64u_encode(signature)}
     write_atomic(out_path, json.dumps(document, sort_keys=True, indent=2) + "\n")
     return document
 

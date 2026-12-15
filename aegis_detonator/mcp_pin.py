@@ -8,19 +8,37 @@ description, parameter schema or annotation, or an added or removed tool, does. 
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
+from . import licensing as lic
+from .lock_signing import (
+    KID_RE,
+    MAX_SIG_BYTES,
+    SigningError,
+    load_signing_key,
+    public_from_text,
+    sign_digest,
+    verify_digest,
+)
+from .lockfile import write_atomic
 from .models import canonical_json, sha256_hex
 
 PIN_SCHEMA = "aegis.mcp-pin/1"
 PIN_NAME = "mcp.pin.json"
+SIG_SCHEMA = "aegis.mcp-pin.sig/1"
+SIG_NAME = "mcp.pin.sig"
+DEFAULT_KID = "mcp-pin"
 PROTOCOL = "2026-07-28"
 PIN_VALID = "PIN_VALID"
+PIN_VERIFIED_SIGNED = "PIN_VERIFIED_SIGNED"
+PIN_SIGNATURE_INVALID = "PIN_SIGNATURE_INVALID"
 RUG_PULL_DETECTED = "RUG_PULL_DETECTED"
-EXIT_FOR = {PIN_VALID: 0, RUG_PULL_DETECTED: 2}
+EXIT_FOR = {PIN_VALID: 0, PIN_VERIFIED_SIGNED: 0, RUG_PULL_DETECTED: 2, PIN_SIGNATURE_INVALID: 2}
 MAX_BYTES = 2 * 1024 * 1024
+_DOMAIN = b"aegis.mcp-pin.sig/1\n"
 
 
 def _read_json(path: str | Path, what: str) -> Any:
@@ -110,10 +128,93 @@ def verify_pin(tools: list[dict[str, Any]], pin: dict[str, Any]) -> dict[str, An
             "pinned_aggregate": pin["aggregate"]}
 
 
+def _pin_sha256(pin_path: str | Path) -> str:
+    """SHA-256 of the canonical JSON of the pin file (key order and whitespace never matter, any value does)."""
+    return sha256_hex(canonical_json(_read_json(pin_path, "pin file")))
+
+
+def _signature_message(kid: str, pin_sha256: str) -> bytes:
+    body = canonical_json({"kid": kid, "pin_sha256": pin_sha256, "schema": SIG_SCHEMA})
+    return hashlib.sha256(_DOMAIN + body.encode("utf-8")).digest()
+
+
+def sign_pin(pin_path: str | Path, key_path: str | Path, kid: str, out_path: str | Path) -> dict[str, Any]:
+    """Write the detached ES256 signature ``mcp.pin.sig`` for a pin file. The pin is only read."""
+    if not KID_RE.fullmatch(kid):
+        raise SigningError("kid must match [A-Za-z0-9._-]{1,64}")
+    if Path(out_path).resolve() == Path(pin_path).resolve():
+        raise SigningError("refused: the signature must be a different file than the pin")
+    load_pin(pin_path)  # refuse to sign a pin that is not internally consistent
+    priv = load_signing_key(key_path)
+    digest = _pin_sha256(pin_path)
+    document = {"alg": "ES256", "kid": kid, "pin_sha256": digest, "schema": SIG_SCHEMA,
+                "signature": lic.b64u_encode(sign_digest(priv, _signature_message(kid, digest)))}
+    write_atomic(out_path, json.dumps(document, sort_keys=True, indent=2) + "\n")
+    return document
+
+
+def verify_pin_signature(pin_path: str | Path, sig_path: str | Path | None,
+                         pub_key_text: str | None) -> tuple[bool, str]:
+    """(ok, detail). A missing, malformed or forged signature is (False, ...); an unusable public key raises."""
+    public = public_from_text(pub_key_text)
+    if sig_path is None:
+        return False, "no signature given (a public key was supplied, so an unsigned pin is refused)"
+    try:
+        target = Path(sig_path)
+        if target.stat().st_size > MAX_SIG_BYTES:
+            return False, "signature file is too large"
+        doc = json.loads(target.read_text(encoding="utf-8"))
+        digest = _pin_sha256(pin_path)
+    except (OSError, ValueError, RecursionError):
+        return False, "signature or pin file is missing or not valid JSON"
+    if not isinstance(doc, dict) or doc.get("schema") != SIG_SCHEMA or doc.get("alg") != "ES256":
+        return False, f"not an {SIG_SCHEMA} ES256 signature"
+    kid, claimed, raw = doc.get("kid"), doc.get("pin_sha256"), doc.get("signature")
+    if not (isinstance(kid, str) and KID_RE.fullmatch(kid) and isinstance(claimed, str) and isinstance(raw, str)):
+        return False, "signature fields are malformed"
+    if claimed != digest:
+        return False, "pin file was changed after it was signed (digest mismatch)"
+    try:
+        signature = lic.b64u_decode(raw)
+    except ValueError:
+        return False, "signature is not base64url"
+    if not verify_digest(public, _signature_message(kid, digest), signature):
+        return False, "ECDSA signature does not verify"
+    return True, f"valid signature, kid={kid}"
+
+
+def evaluate(tools: list[dict[str, Any]], pin_path: str | Path, sig_path: str | Path | None = None,
+             pub_key_text: str | None = None) -> dict[str, Any]:
+    """Unsigned check (PIN_VALID / RUG_PULL_DETECTED) or, with a public key, the strict signed check.
+
+    With a public key there is no downgrade: a missing, tampered or forged signature, or a tampered pin, is
+    PIN_SIGNATURE_INVALID and the tools are not even compared. Without one, ``sig_path`` is a usage error.
+    """
+    if pub_key_text is None:
+        if sig_path is not None:
+            raise ValueError("a signature needs a public key (--pubkey) to be checked")
+        return verify_pin(tools, load_pin(pin_path))
+    valid, detail = verify_pin_signature(pin_path, sig_path, pub_key_text)
+    signature = {"checked": True, "valid": valid, "detail": detail}
+    if not valid:
+        now = build_pin(tools)
+        return {"verdict": PIN_SIGNATURE_INVALID, "tool_count": now["tool_count"], "pinned_tool_count": None,
+                "added": [], "removed": [], "changed": [], "aggregate": now["aggregate"], "pinned_aggregate": None,
+                "signature": signature}
+    result = verify_pin(tools, load_pin(pin_path))
+    if result["verdict"] == PIN_VALID:
+        result["verdict"] = PIN_VERIFIED_SIGNED
+    return {**result, "signature": signature}
+
+
 def render_text(result: dict[str, Any]) -> str:
-    lines = [f"mcp-verify: {result['verdict']} tools={result['tool_count']} pinned={result['pinned_tool_count']}"]
+    pinned = "?" if result["pinned_tool_count"] is None else result["pinned_tool_count"]
+    lines = [f"mcp-verify: {result['verdict']} tools={result['tool_count']} pinned={pinned}"]
     lines += [f"  added    {name}" for name in result["added"]]
     lines += [f"  removed  {name}" for name in result["removed"]]
     lines += [f"  changed  {item['name']} ({', '.join(item['fields']) or 'content'})" for item in result["changed"]]
-    lines.append(f"  aggregate {result['aggregate']} (pinned {result['pinned_aggregate']})")
+    if "signature" in result:
+        lines.append(f"  signature {'valid' if result['signature']['valid'] else 'INVALID'}: "
+                     f"{result['signature']['detail']}")
+    lines.append(f"  aggregate {result['aggregate']} (pinned {result['pinned_aggregate'] or 'unknown'})")
     return "\n".join(lines) + "\n"

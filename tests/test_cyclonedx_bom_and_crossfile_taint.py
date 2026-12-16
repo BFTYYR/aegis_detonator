@@ -39,7 +39,7 @@ def test_bom_has_the_cyclonedx_16_envelope(tmp_path):
     assert re.fullmatch(r"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}",
                         bom["serialNumber"])
     tool = bom["metadata"]["tools"]["components"][0]
-    assert tool["name"] == "aegis-detonator" and tool["version"] == TOOL_VERSION == "1.8.1"
+    assert tool["name"] == "aegis-detonator" and tool["version"] == TOOL_VERSION == "1.8.2"
     assert bom["metadata"]["component"]["name"] == "demo"
 
 

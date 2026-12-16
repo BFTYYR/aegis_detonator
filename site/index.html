@@ -110,7 +110,7 @@ aegis mcp-verify tools_list.json --pin mcp.pin.json --sig mcp.pin.sig --pubkey p
 <section id="action">
   <h2>Three lines in your workflow</h2>
   <pre class="code" tabindex="0" aria-label="GitHub Action snippet">- uses: actions/checkout@v4
-- uses: BFTYYR/aegis_detonator@v1.8.1
+- uses: BFTYYR/aegis_detonator@v1.8.2
   with: { mode: scan, path: . }</pre>
   <p>Outputs are <code>verdict</code>, <code>critical-count</code> and <code>sarif-path</code>. The step fails on BLOCK_PR and passes on WARN. Inputs reach the shell as environment variables only. A <code>pre-commit</code> hook ships in the same repository.</p>
   <p>For a rootless Linux replay, <code>aegis detonation-cmd</code> prints the container command: no network, no capabilities, read-only root, 64 processes, 128 MB.</p>
@@ -132,7 +132,7 @@ aegis mcp-verify tools_list.json --pin mcp.pin.json --sig mcp.pin.sig --pubkey p
 </section>
 </main>
 <footer>
-  <p>AEGIS-DETONATOR 1.8.1. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only.</p>
+  <p>AEGIS-DETONATOR 1.8.2. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only.</p>
 </footer>
 </body>
 </html>

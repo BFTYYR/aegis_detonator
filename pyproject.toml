@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools==75.8.0"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "aegis-detonator"
-version = "1.8.1"
+version = "1.8.2"
 description = "Deterministic zero-RCE capability graph and diff gate for AI-agent skills, MCP configs and npm/PyPI packages."
 readme = "README.md"
 requires-python = ">=3.12"

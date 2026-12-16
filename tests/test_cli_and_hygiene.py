@@ -70,7 +70,7 @@ def test_missing_path_is_a_usage_error_not_a_crash(tmp_path, capsys):
 
 
 def test_version_is_exposed():
-    assert __version__ == "1.8.1"
+    assert __version__ == "1.8.2"
 
 
 def test_workflow_template_wires_diff_sarif_and_detonation():

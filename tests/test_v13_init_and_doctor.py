@@ -103,7 +103,7 @@ def test_doctor_text_output(capsys):
 
 def test_v13_bundle_is_clean_and_ships_the_new_modules(tmp_path):
     info = build_bundle(REPO, tmp_path, TOOL_VERSION)
-    assert info["clean"] is True and Path(str(info["path"])).name == "aegis_detonator_v1.8.1_portable.zip"
+    assert info["clean"] is True and Path(str(info["path"])).name == "aegis_detonator_v1.8.2_portable.zip"
     digest = hashlib.sha256(Path(str(info["path"])).read_bytes()).hexdigest()
     assert (tmp_path / SUMS_NAME).read_text(encoding="utf-8").startswith(digest)
     with zipfile.ZipFile(str(info["path"])) as archive:

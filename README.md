@@ -192,6 +192,11 @@ python -B -m aegis_detonator self-demo --json
   forged or tampered signature or pin is `PIN_SIGNATURE_INVALID` (exit 2), never a downgrade to an unsigned pass.
   Without `--pubkey` the 1.8.0 behaviour is unchanged. `aegis_verify_mcp_pin` accepts `sig_path` and `pubkey_path`.
 
+### v1.8.2
+
+- Build requirement moved from `setuptools==75.8.0` to the exact pin `setuptools==84.2.1` (CVE-2025-47273,
+  CVE-2026-59890, GHSA-xmj3-9gf7-h52w). Runtime `dependencies` stay empty.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation

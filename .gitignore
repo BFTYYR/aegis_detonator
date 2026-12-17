@@ -6,3 +6,8 @@ __pycache__/
 build/
 dist/
 aegis-out/
+.env
+.env.*
+secrets/
+*.pem
+*.key

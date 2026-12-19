@@ -86,7 +86,8 @@ def test_valid_token_and_every_failure_code(vendor):
     assert lic.verify_token(_mint(priv, seats=0), pub, now=NOW).code == "MALFORMED"
     other = lic.public_key_hex(fo.public_of(RFC_PRIV))
     assert lic.verify_token(_mint(priv), other, now=NOW).code == "BAD_SIGNATURE"
-    assert lic.verify_token(_mint(priv), None, now=NOW).code in {"NO_PUBLIC_KEY", "OK"}
+    expected_no_arg = "BAD_SIGNATURE" if lic.VENDOR_PUBLIC_KEY_HEX else "NO_PUBLIC_KEY"
+    assert lic.verify_token(_mint(priv), None, now=NOW).code == expected_no_arg
     assert lic.verify_token(_mint(priv), "zz", now=NOW).code == "BAD_PUBLIC_KEY"
     assert lic.verify_token(_mint(priv), "04" + "11" * 64, now=NOW).code == "BAD_PUBLIC_KEY"
 

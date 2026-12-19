@@ -21,7 +21,8 @@ from typing import Any
 PRODUCT = "aegis-detonator"
 PREFIX = "AG1"
 TIERS = ("community", "team", "enterprise")
-VENDOR_PUBLIC_KEY_HEX = ""  # set to the vendor's 04||x||y public key (hex) in a release commit; never a private key
+# Vendor's 04||x||y public key (hex) embedded in a release commit; never a private key.
+VENDOR_PUBLIC_KEY_HEX = "0462bebb84392390db4b869f73228275bdfa95a53110bcbacb113b1f62243b265c8af9801589ef330ee6ded272c8441b89f9f83cc0e82b2167c64422a8dfafed1c"  # noqa: E501
 ENV_PUB_KEY = "AEGIS_LICENSE_PUB_KEY"
 ENV_LICENSE = "AEGIS_LICENSE"
 ENV_LICENSE_FILE = "AEGIS_LICENSE_FILE"

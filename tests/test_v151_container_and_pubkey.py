@@ -101,6 +101,7 @@ def test_detonation_cmd_cli(tmp_path, capsys):
 
 
 def test_embed_pubkey_dry_run_apply_and_refusals(tmp_path, capsys):
+    real_before = (ROOT / "aegis_detonator" / "licensing.py").read_bytes()
     priv = 0x1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF
     pem = tmp_path / "license_pub.pem"
     pem.write_text(_pub_pem(priv), encoding="utf-8")
@@ -119,12 +120,13 @@ def test_embed_pubkey_dry_run_apply_and_refusals(tmp_path, capsys):
         ep.embed(other, apply=True, target=target)
     assert ep.embed(other, apply=True, target=target, replace=True)["written"] == "yes"
     assert lic.parse_public_key(ep.parse_public_pem(pem.read_text(encoding="utf-8"))) == fo.public_of(priv)
-    assert ep.main(["--pub-pem", str(pem)]) == 0
+    assert ep.main(["--pub-pem", str(pem), "--replace"]) == 0
     assert "written: no" in capsys.readouterr().out
-    assert 'VENDOR_PUBLIC_KEY_HEX = ""' in (ROOT / "aegis_detonator" / "licensing.py").read_text(encoding="utf-8")
+    assert (ROOT / "aegis_detonator" / "licensing.py").read_bytes() == real_before
 
 
 def test_embed_pubkey_rejects_private_key_wrong_curve_and_repo_paths(tmp_path, capsys):
+    real_before = (ROOT / "aegis_detonator" / "licensing.py").read_bytes()
     priv = 0xABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890
     private_pem = tmp_path / "private.pem"
     private_pem.write_text(fo.encode_pem(priv), encoding="utf-8")
@@ -142,7 +144,7 @@ def test_embed_pubkey_rejects_private_key_wrong_curve_and_repo_paths(tmp_path, c
     assert ep.main(["--pub-pem", str(rsa_like)]) == 2
     assert ep.main(["--pub-pem", str(ROOT / "README.md")]) == 2
     assert ep.main(["--pub-pem", str(tmp_path / "missing.pem")]) == 2
-    assert 'VENDOR_PUBLIC_KEY_HEX = ""' in (ROOT / "aegis_detonator" / "licensing.py").read_text(encoding="utf-8")
+    assert (ROOT / "aegis_detonator" / "licensing.py").read_bytes() == real_before
 
 
 def test_embedded_key_cross_checks_with_cryptography(tmp_path):

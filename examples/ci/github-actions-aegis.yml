@@ -1,0 +1,29 @@
+# AEGIS-DETONATOR GitHub Actions template.
+# Note: BFTYYR/aegis_detonator@v1.8.2 activates once this repository is set to public.
+# Until then (or in air-gapped CI), use the vendored offline Python 3.12 step below.
+name: aegis-detonator
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  capability-gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run AEGIS capability scan (offline, zero dependencies)
+        run: python -B -m aegis_detonator scan . --sarif aegis.sarif --json > aegis.json
+      - name: Run 60-second synthetic proof demo
+        run: python -B examples/demo_detonate.py
+      - name: Upload SARIF report
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: aegis.sarif

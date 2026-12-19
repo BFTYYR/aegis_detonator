@@ -1,0 +1,19 @@
+# AEGIS-DETONATOR GitLab CI template (zero pip install, pure Python 3.12 stdlib).
+stages:
+  - security
+
+aegis_capability_gate:
+  stage: security
+  image: python:3.12-slim
+  script:
+    - python -B -m aegis_detonator doctor --json
+    - python -B -m aegis_detonator scan . --sarif aegis.sarif --json > aegis.json
+  artifacts:
+    when: always
+    paths:
+      - aegis.json
+      - aegis.sarif
+    expire_in: 14 days
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

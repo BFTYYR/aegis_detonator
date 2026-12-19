@@ -294,7 +294,7 @@ def read_public_key(value: str | None) -> str | None:
             if path.is_file():
                 return path.read_text(encoding="utf-8").strip()
         except (OSError, ValueError):
-            pass
+            return value
     return value
 
 

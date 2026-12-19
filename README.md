@@ -203,3 +203,13 @@ Static analysis is regex and structure based: it finds what is written in clear 
 beyond the listed patterns is covered by the Linux replay path, not by the scanner. Slopsquat
 detection uses a bundled list of popular package names, so it will not flag a near-miss of a
 package that is not on that list.
+
+## License & Commercial Inquiries
+
+Released under the [BFTYYR Source-Available License v1.0](LICENSE) (`Copyright (c) 2026 BFTYYR`). Viewing, cloning, auditing, and using the free **Community** tier (`$0`) for personal or non-commercial evaluation are permitted. Commercial, team, or production CI/enterprise workflows require a valid offline commercial license key (`AG1.`, ECDSA P-256):
+
+- **Community:** `$0` (`scan`, `diff`, `self-demo`, `doctor`, SARIF and A4 HTML reports)
+- **Team:** `$99 / month` (adds `lock`, `verify-lock`, `init`, allowlist, PR markdown comment)
+- **Enterprise:** `$499 / month` (adds CycloneDX AI-BOM `bom`, `audit-portfolio`, `--strict-launchers`)
+
+To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.8.2` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.

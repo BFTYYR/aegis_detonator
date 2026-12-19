@@ -10,9 +10,12 @@ workflows with an offline licence token (`AG1.`, P-256). Nothing phones home: ve
 | Enterprise | `$499/ay` | Team + CycloneDX AI-BOM (`bom`), `audit-portfolio`, `--strict-launchers` |
 
 Without `--require-license` every command behaves exactly like the free edition. With it, a token that does not
-cover the command exits `2` (`TIER_INSUFFICIENT`, `EXPIRED`, `BAD_SIGNATURE` and so on).
+cover the command exits `2` (`TIER_INSUFFICIENT`, `EXPIRED`, `BAD_SIGNATURE` and so on). To request a commercial
+offline license key (`AG1.`), write to `behlulfaruk0@gmail.com` — no hosted checkout, no telemetry, no phone-home.
 
 ## GitHub Action (three lines)
+
+Note: `BFTYYR/aegis_detonator@v1.8.2` activates once this repository is set to public.
 
 ```yaml
 - uses: actions/checkout@v4

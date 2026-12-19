@@ -197,6 +197,10 @@ python -B -m aegis_detonator self-demo --json
 - Build requirement moved from `setuptools==75.8.0` to the exact pin `setuptools==84.2.1` (CVE-2025-47273,
   CVE-2026-59890, GHSA-xmj3-9gf7-h52w). Runtime `dependencies` stay empty.
 
+### v1.8.3
+
+- Release packaging alignment (`v1.8.3`), embedded offline P-256 vendor public key verified via `release_preflight --strict-keys`, adversarial stress tests, and CI/launch kit.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation
@@ -212,4 +216,4 @@ Released under the [BFTYYR Source-Available License v1.0](LICENSE) (`Copyright (
 - **Team:** `$99 / month` (adds `lock`, `verify-lock`, `init`, allowlist, PR markdown comment)
 - **Enterprise:** `$499 / month` (adds CycloneDX AI-BOM `bom`, `audit-portfolio`, `--strict-launchers`)
 
-To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.8.2` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.
+To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.8.3` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.

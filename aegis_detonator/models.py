@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 TOOL_NAME = "aegis-detonator"
-TOOL_VERSION = "1.8.2"
+TOOL_VERSION = "1.8.3"
 GRAPH_SCHEMA = "aegis.capabilities/1"
 
 CAPABILITIES: tuple[str, ...] = (

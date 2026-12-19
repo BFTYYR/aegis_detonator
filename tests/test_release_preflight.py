@@ -37,11 +37,11 @@ def _make_minimal_repo(
     if license_text is not None:
         (tmp_path / "LICENSE").write_text(license_text, encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "x"\nversion = "1.8.2"\ndependencies = []\n',
+        '[project]\nname = "x"\nversion = "1.8.3"\ndependencies = []\n',
         encoding="utf-8",
     )
     (tmp_path / "aegis_detonator").mkdir(parents=True)
-    (tmp_path / "aegis_detonator" / "models.py").write_text('TOOL_VERSION = "1.8.2"\n', encoding="utf-8")
+    (tmp_path / "aegis_detonator" / "models.py").write_text('TOOL_VERSION = "1.8.3"\n', encoding="utf-8")
     (tmp_path / "aegis_detonator" / "licensing.py").write_text('VENDOR_PUBLIC_KEY_HEX = ""\n', encoding="utf-8")
     if extra:
         (tmp_path / "README.md").write_text(extra, encoding="utf-8")

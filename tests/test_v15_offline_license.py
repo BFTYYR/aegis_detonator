@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -136,7 +137,7 @@ def test_tier_gates_and_feature_matrix(vendor):
 def test_cli_license_verify_status_and_gate(tmp_path, vendor, monkeypatch, capsys):
     priv, pub = vendor
     token_file = tmp_path / "t.license"
-    token_file.write_text(_mint(priv, tier="team", exp=None) + "\n", encoding="utf-8")
+    token_file.write_text(_mint(priv, tier="team", iat=int(time.time()) - 10, exp=None) + "\n", encoding="utf-8")
     tree = tmp_path / "tree"
     tree.mkdir()
     (tree / "SKILL.md").write_text("# demo\n", encoding="utf-8")

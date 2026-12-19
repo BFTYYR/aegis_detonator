@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,10 +24,15 @@ PREFIX = "AG1"
 TIERS = ("community", "team", "enterprise")
 # Vendor's 04||x||y public key (hex) embedded in a release commit; never a private key.
 VENDOR_PUBLIC_KEY_HEX = "0462bebb84392390db4b869f73228275bdfa95a53110bcbacb113b1f62243b265c8af9801589ef330ee6ded272c8441b89f9f83cc0e82b2167c64422a8dfafed1c"  # noqa: E501
+# Additional active vendor public keys (04||x||y hex) for seamless multi-kid rotation.
+VENDOR_PUBLIC_KEYS: tuple[str, ...] = ()
 ENV_PUB_KEY = "AEGIS_LICENSE_PUB_KEY"
 ENV_LICENSE = "AEGIS_LICENSE"
 ENV_LICENSE_FILE = "AEGIS_LICENSE_FILE"
 MAX_TOKEN_BYTES = 8192
+MAX_CLOCK_SKEW_SECONDS = 300
+MAX_ORG_CHARS = 120
+MAX_SEATS = 1_000_000
 
 FEATURES_BY_TIER: dict[str, frozenset[str]] = {
     "community": frozenset({"scan", "diff", "self-demo", "doctor"}),
@@ -161,24 +167,68 @@ def _fail(code: str, detail: str = "") -> LicenseResult:
     return LicenseResult(False, code, detail=detail)
 
 
+def parse_public_keys(
+    value: str | Sequence[str] | Mapping[str, str] | None = None,
+) -> dict[str, tuple[int, int]]:
+    """Resolve one or more P-256 public keys into ``{kid: (x, y)}`` for multi-kid rotation."""
+    if value is None:
+        env_val = os.environ.get(ENV_PUB_KEY)
+        if env_val:
+            return parse_public_keys(env_val)
+        items = [k for k in (VENDOR_PUBLIC_KEY_HEX, *VENDOR_PUBLIC_KEYS) if k]
+        return {key_id(pt): pt for pt in (parse_public_key(k) for k in items)}
+    if isinstance(value, str):
+        raw_parts = value.replace(";", "\n").replace(",", "\n").splitlines()
+        parts = [p for chunk in raw_parts if (p := chunk.strip())]
+        return {key_id(pt): pt for pt in (parse_public_key(p) for p in parts)}
+    if isinstance(value, Mapping):
+        resolved: dict[str, tuple[int, int]] = {}
+        for declared_kid, hex_key in value.items():
+            pt = parse_public_key(hex_key)
+            computed = key_id(pt)
+            if str(declared_kid) != computed:
+                raise ValueError(f"public key kid mismatch: {declared_kid} != {computed}")
+            resolved[computed] = pt
+        return resolved
+    if isinstance(value, Sequence):
+        return {key_id(pt): pt for pt in (parse_public_key(str(item)) for item in value if str(item).strip())}
+    raise ValueError("unsupported public key container")
+
+
 def _valid_payload(data: Any) -> bool:
-    return (isinstance(data, dict) and data.get("v") == 1 and data.get("tier") in TIERS
-            and isinstance(data.get("kid"), str) and isinstance(data.get("org"), str) and data["org"]
-            and isinstance(data.get("seats"), int) and not isinstance(data["seats"], bool) and data["seats"] >= 1
-            and isinstance(data.get("iat"), int) and not isinstance(data["iat"], bool)
-            and (data.get("exp") is None or (isinstance(data["exp"], int) and not isinstance(data["exp"], bool))))
+    if not isinstance(data, dict) or data.get("v") != 1 or data.get("tier") not in TIERS:
+        return False
+    product, kid, org = data.get("product"), data.get("kid"), data.get("org")
+    seats, iat, exp = data.get("seats"), data.get("iat"), data.get("exp")
+    if not (isinstance(kid, str) and kid and isinstance(org, str) and org and len(org) <= MAX_ORG_CHARS):
+        return False
+    if any(ch in text for text in (kid, org, product if isinstance(product, str) else "") for ch in "\x00\r\n"):
+        return False
+    if not (isinstance(seats, int) and not isinstance(seats, bool) and 1 <= seats <= MAX_SEATS):
+        return False
+    if not (isinstance(iat, int) and not isinstance(iat, bool) and iat >= 0):
+        return False
+    if exp is not None and (not isinstance(exp, int) or isinstance(exp, bool) or exp <= 0 or exp <= iat):
+        return False
+    return True
 
 
-def verify_token(token: str, pub_key: str | None = None, *, now: int | None = None,
-                 required_tier: str | None = None) -> LicenseResult:
-    """Check structure, signature, product, key id, expiry and (optionally) tier. Returns a result, never raises."""
-    key_text = pub_key or os.environ.get(ENV_PUB_KEY) or VENDOR_PUBLIC_KEY_HEX
-    if not key_text:
-        return _fail("NO_PUBLIC_KEY", "pass --pub-key or set AEGIS_LICENSE_PUB_KEY")
+def verify_token(
+    token: str,
+    pub_key: str | Sequence[str] | Mapping[str, str] | None = None,
+    *,
+    now: int | None = None,
+    required_tier: str | None = None,
+) -> LicenseResult:
+    """Check structure, signature, product, key id, clock skew, expiry and (optionally) tier. Never raises."""
+    if not isinstance(token, str) or len(token) > MAX_TOKEN_BYTES:
+        return _fail("MALFORMED", "expected AG1.<payload>.<signature>")
     try:
-        public = parse_public_key(key_text)
+        key_map = parse_public_keys(pub_key)
     except ValueError as exc:
         return _fail("BAD_PUBLIC_KEY", str(exc))
+    if not key_map:
+        return _fail("NO_PUBLIC_KEY", "pass --pub-key or set AEGIS_LICENSE_PUB_KEY")
     text = token.strip()
     parts = text.split(".")
     if len(text.encode("utf-8", "replace")) > MAX_TOKEN_BYTES or len(parts) != 3 or parts[0] != PREFIX:
@@ -191,15 +241,23 @@ def verify_token(token: str, pub_key: str | None = None, *, now: int | None = No
     if len(sig) != 64:
         return _fail("MALFORMED", "signature must be 64 bytes (r||s)")
     r, s = int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
-    if not ecdsa_verify(public, hashlib.sha256(signing_input(parts[1])).digest(), r, s):
+    digest = hashlib.sha256(signing_input(parts[1])).digest()
+    claimed_kid = data.get("kid") if isinstance(data, dict) else None
+    candidates = [key_map[claimed_kid]] if isinstance(claimed_kid, str) and claimed_kid in key_map else list(
+        key_map.values()
+    )
+    matched = next((pt for pt in candidates if ecdsa_verify(pt, digest, r, s)), None)
+    if matched is None:
         return _fail("BAD_SIGNATURE")
     if not _valid_payload(data):
         return _fail("MALFORMED", "payload fields are invalid")
     if data.get("product") != PRODUCT:
         return _fail("WRONG_PRODUCT", str(data.get("product")))
-    if data["kid"] != key_id(public):
+    if data["kid"] != key_id(matched) or data["kid"] not in key_map:
         return _fail("WRONG_KID", data["kid"])
     moment = int(time.time()) if now is None else now
+    if data["iat"] > moment + MAX_CLOCK_SKEW_SECONDS:
+        return _fail("FUTURE_IAT", "token iat is in the future")
     if data["exp"] is not None and moment >= data["exp"]:
         return LicenseResult(False, "EXPIRED", data["tier"], data["org"], data["seats"], data["exp"], data["kid"])
     result = LicenseResult(True, "OK", data["tier"], data["org"], data["seats"], data["exp"], data["kid"],
@@ -213,19 +271,30 @@ def verify_token(token: str, pub_key: str | None = None, *, now: int | None = No
 def read_token(source: str | Path) -> str:
     """A token, or the path of a file that holds one (first line)."""
     text = str(source)
-    path = Path(text)
-    if not text.startswith(PREFIX + ".") and path.is_file():
-        if path.stat().st_size > MAX_TOKEN_BYTES:
-            raise ValueError("licence file is too large")
-        lines = path.read_text(encoding="utf-8").strip().splitlines()
-        return lines[0].strip() if lines else ""
+    if text.startswith(PREFIX + ".") or "\x00" in text or len(text) >= 1024:
+        return text
+    try:
+        path = Path(text)
+        if path.is_file():
+            if path.stat().st_size > MAX_TOKEN_BYTES:
+                raise ValueError("licence file is too large")
+            lines = path.read_text(encoding="utf-8").strip().splitlines()
+            return lines[0].strip() if lines else ""
+    except (OSError, ValueError) as exc:
+        if "too large" in str(exc):
+            raise
     return text
 
 
 def read_public_key(value: str | None) -> str | None:
     """A hex key or the path of a file that holds one."""
-    if value and Path(value).is_file():
-        return Path(value).read_text(encoding="utf-8").strip()
+    if value and "\x00" not in value and len(value) < 1024:
+        try:
+            path = Path(value)
+            if path.is_file():
+                return path.read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            pass
     return value
 
 

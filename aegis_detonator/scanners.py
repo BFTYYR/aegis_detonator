@@ -57,6 +57,16 @@ BINARY_SUFFIXES = frozenset(
     {".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".zip", ".gz", ".tgz", ".whl", ".pyc"}
     | {".exe", ".dll", ".so", ".dylib", ".pdf", ".woff", ".woff2"}
 )
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
+)
+
+
+def _is_windows_reserved(name: str) -> bool:
+    stem = name.rstrip(" .").split(".", 1)[0].lower()
+    return stem in WINDOWS_RESERVED_NAMES
 SHELL_SUFFIXES = frozenset({".sh", ".bash", ".ps1", ".bat", ".cmd"})
 CODE_SUFFIXES = frozenset({".py", ".js", ".mjs", ".cjs", ".ts"})
 SCRIPT_DIRS = frozenset({"scripts", "bin", "hooks", "install"})
@@ -732,6 +742,10 @@ def _collect_files(root: Path, findings: list[Finding]) -> list[tuple[str, Path]
             rel = (relative / filename).as_posix()
             if path.suffix.lower() in BINARY_SUFFIXES:
                 continue
+            if _is_windows_reserved(filename):
+                findings.append(Finding("AEGIS-SPECIAL-FILE", "low", None,
+                                        "Windows reserved device name skipped", rel, 1, "reserved device"))
+                continue
             if _is_link(path):
                 findings.extend(_link_finding(root_real, path, rel))
                 continue
@@ -755,6 +769,10 @@ def _max_nesting(text: str) -> int:
 
 def _read_text(rel: str, path: Path, findings: list[Finding]) -> str | None:
     """Bounded read: size is checked before any byte is loaded, special files are never opened."""
+    if _is_windows_reserved(path.name):
+        findings.append(Finding("AEGIS-SPECIAL-FILE", "low", None, "Windows reserved device name skipped",
+                                rel, 1, "reserved device"))
+        return None
     try:
         info = path.lstat()
     except OSError as exc:
@@ -778,15 +796,19 @@ def _read_text(rel: str, path: Path, findings: list[Finding]) -> str | None:
     if len(data) > MAX_FILE_BYTES:
         findings.append(_cap(rel, f"file larger than {MAX_FILE_BYTES // 1024} KB"))
         return None
-    if b"\x00" in data[:4096]:
-        if path.suffix.lower() not in TEXT_SUFFIXES and path.name.lower() not in {".npmrc", "skill.md"}:
-            return None
-        findings.append(Finding("AEGIS-NUL-OBFUSCATION", "medium", None,
-                                "Text file carries NUL bytes (can hide content from line scanners)", rel, 1,
-                                "NUL bytes in text file"))
-        data = data.replace(b"\x00", b"")
-    text = data.decode("utf-8", errors="replace")
-    text = text[1:] if text.startswith("﻿") else text
+    is_utf16_bom = data.startswith((b"\xff\xfe", b"\xfe\xff")) and not data.startswith(b"\xff\xfe\x00\x00")
+    if is_utf16_bom:
+        text = data.decode("utf-16", errors="replace")
+    else:
+        if b"\x00" in data[:4096]:
+            if path.suffix.lower() not in TEXT_SUFFIXES and path.name.lower() not in {".npmrc", "skill.md"}:
+                return None
+            findings.append(Finding("AEGIS-NUL-OBFUSCATION", "medium", None,
+                                    "Text file carries NUL bytes (can hide content from line scanners)", rel, 1,
+                                    "NUL bytes in text file"))
+            data = data.replace(b"\x00", b"")
+        text = data.decode("utf-8", errors="replace")
+        text = text[1:] if text.startswith("\ufeff") else text
     if path.suffix.lower() in {".json", ".toml"} and _max_nesting(text) > MAX_NESTING:
         findings.append(_cap(rel, f"structured data nested deeper than {MAX_NESTING} levels"))
         return None
@@ -895,6 +917,13 @@ def scan_path(
 ) -> CapabilityGraph:
     """Build the Capability Graph of a directory (or single file) without executing anything."""
     target = Path(root)
+    if _is_windows_reserved(target.name):
+        return CapabilityGraph.build(
+            label or target.name,
+            [Finding("AEGIS-SPECIAL-FILE", "low", None, "Windows reserved device name skipped",
+                     target.name, 1, "reserved device")],
+            {},
+        )
     if not target.exists():
         raise FileNotFoundError(f"scan target not found: {target}")
     allowed = frozenset(h.lower() for h in allowed_hosts)

@@ -175,8 +175,8 @@ def test_site_is_self_contained_and_covers_the_asi_matrix_and_pricing():
     assert "script" not in parsed.tags and not any(k == "style" or k.startswith("on") for _, k, _ in parsed.attrs)
     assert parsed.tags.count("h1") == 1 and "<script" not in raw
     for tag, key, value in parsed.attrs:
-        if key in ("src", "href", "action"):
-            assert not re.match(r"(?:https?:)?//", value), (tag, value)
+        if key in ("src", "href", "action") and re.match(r"(?:https?:)?//", value):
+            assert tag == "a" and key == "href" and value == "https://github.com/BFTYYR/aegis_detonator", (tag, value)
     assert [v for t, k, v in parsed.attrs if t == "link" and k == "href"] == ["styles.css"]
     css = (ROOT / "site" / "styles.css").read_text(encoding="utf-8")
     assert "@import" not in css and "url(" not in css and "http" not in css

@@ -165,6 +165,25 @@ def run_preflight(root: Path = ROOT, *, strict_keys: bool = False) -> dict[str, 
     else:
         checks["vendor_public_key"] = "PASS"
 
+    site_dir = root / "site"
+    legal_pages = ("privacy.html", "terms.html", "refund.html")
+    site_index = site_dir / "index.html"
+    missing_legal: list[str] = []
+    if not site_index.is_file():
+        missing_legal.append("site/index.html")
+    else:
+        index_html = site_index.read_text(encoding="utf-8")
+        for page_name in legal_pages:
+            if not (site_dir / page_name).is_file():
+                missing_legal.append(f"site/{page_name}")
+            if not re.search(rf'href="(?:\./)?{re.escape(page_name)}"', index_html):
+                missing_legal.append(f"missing footer/page link to {page_name} in site/index.html")
+    if missing_legal:
+        errors.extend(missing_legal)
+        checks["legal_pages"] = "FAIL"
+    else:
+        checks["legal_pages"] = "PASS"
+
     ok = not errors
     return {
         "repo": root.name,

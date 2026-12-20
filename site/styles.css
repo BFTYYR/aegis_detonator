@@ -32,6 +32,10 @@ th { background: #eef1f3; }
 code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; background: #eef1f3; padding: 0 0.25em; border-radius: 3px; }
 .code { overflow-x: auto; margin: 1rem 0; padding: 1rem; background: var(--ink); color: #f3f6f8; font-family: ui-monospace, Consolas, monospace; font-size: 0.92rem; border-radius: 4px; }
 footer { padding-top: 1.5rem; padding-bottom: 2.5rem; color: var(--muted); font-size: 0.9rem; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.75rem; align-items: center; }
+.foot-links a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 0.25rem; color: var(--ink); text-decoration: underline; overflow-wrap: anywhere; }
+.foot-links a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.back-row { margin: 1.25rem 0 0.5rem; }
 @media (max-width: 40rem) {
   table, thead, tbody, tr, th, td { display: block; }
   thead { position: absolute; left: -9999px; }

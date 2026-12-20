@@ -201,6 +201,10 @@ python -B -m aegis_detonator self-demo --json
 
 - Release packaging alignment (`v1.8.3`), embedded offline P-256 vendor public key verified via `release_preflight --strict-keys`, adversarial stress tests, and CI/launch kit.
 
+### v1.8.4
+
+- Deep hardening seal (`multi-kid` rotation, `iat` clock-skew, UTF-16 BOM and Windows reserved device-name guards), Creem.io/CWS-compliant `site/privacy.html`, `site/terms.html`, and `site/refund.html` pages, optional `--base-url` / `SITE_BASE_URL` `tools/build_site.py`, and `release_preflight` legal-page verification.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation
@@ -216,4 +220,4 @@ Released under the [BFTYYR Source-Available License v1.0](LICENSE) (`Copyright (
 - **Team:** `$99 / month` (adds `lock`, `verify-lock`, `init`, allowlist, PR markdown comment)
 - **Enterprise:** `$499 / month` (adds CycloneDX AI-BOM `bom`, `audit-portfolio`, `--strict-launchers`)
 
-To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.8.3` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.
+To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.8.4` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.

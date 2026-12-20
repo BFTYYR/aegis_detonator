@@ -110,7 +110,7 @@ aegis mcp-verify tools_list.json --pin mcp.pin.json --sig mcp.pin.sig --pubkey p
 <section id="action">
   <h2>Three lines in your workflow</h2>
   <pre class="code" tabindex="0" aria-label="GitHub Action snippet">- uses: actions/checkout@v4
-- uses: BFTYYR/aegis_detonator@v1.8.3
+- uses: BFTYYR/aegis_detonator@v1.8.4
   with: { mode: scan, path: . }</pre>
   <p>Outputs are <code>verdict</code>, <code>critical-count</code> and <code>sarif-path</code>. The step fails on BLOCK_PR and passes on WARN. Inputs reach the shell as environment variables only. A <code>pre-commit</code> hook ships in the same repository. The GitHub Action activates once the repository is public.</p>
   <p>For a rootless Linux replay, <code>aegis detonation-cmd</code> prints the container command: no network, no capabilities, read-only root, 64 processes, 128 MB.</p>
@@ -129,10 +129,17 @@ aegis mcp-verify tools_list.json --pin mcp.pin.json --sig mcp.pin.sig --pubkey p
     </tbody>
   </table>
   <p class="cta-row"><a class="cta" href="#action">Start with Community</a> <a class="cta" href="mailto:behlulfaruk0@gmail.com?subject=AEGIS-DETONATOR%20Commercial%20License">Request Team / Enterprise Key (behlulfaruk0@gmail.com)</a></p>
+  <p>Subscriptions can be canceled anytime with no penalty, and first-time commercial purchases carry a 14-day full refund guarantee. See the <a href="refund.html">Refund Policy</a> for details.</p>
 </section>
 </main>
 <footer>
-  <p>AEGIS-DETONATOR 1.8.3. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only.</p>
+  <p>AEGIS-DETONATOR 1.8.4 · Copyright (c) 2026 BFTYYR. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only. Engineering tooling only — not legal advice.</p>
+  <nav class="foot-links" aria-label="Legal">
+    <a href="privacy.html">Privacy Policy</a>
+    <a href="terms.html">Terms of Service</a>
+    <a href="refund.html">Refund Policy</a>
+    <a href="mailto:behlulfaruk0@gmail.com">behlulfaruk0@gmail.com</a>
+  </nav>
 </footer>
 </body>
 </html>

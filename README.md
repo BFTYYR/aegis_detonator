@@ -219,6 +219,20 @@ python -B -m aegis_detonator self-demo --json
 - Rule IDs use the repository's hyphen form; the spec names `AEGIS_HOSTILE_LINE_OR_REDOS_TRAP` and
   `AEGIS_AST_DEPTH_BOMB` appear in each finding's message.
 
+### v1.10.0 - Frontier Engine
+
+- Lazy CLI: heavy modules (argparse parsers, HTML report, regexes, tomllib, urllib) load only when a command needs
+  them; --version is answered before argparse. Cold start 468 ms to about 130 ms (warm bytecode).
+- Workspace Config Firewall: AEGIS-CFG-BYPASS-PERMISSIONS (critical), AEGIS-CFG-GIT-HOOK-HIJACK (critical),
+  AEGIS-CFG-UNTRUSTED-MCP-CMD (high) for agent settings, .mcp.json and .git/config.
+- Prompt-injection scanner: AEGIS-PROMPT-HIDDEN-UNICODE and AEGIS-PROMPT-INDIRECT-INJECTION for agent
+  instruction files, with a false-positive shield (code fences, quotes, emoji ZWJ, RTL text).
+- aegis mcp-diff old.json new.json: SHA-256 rug-pull diff of MCP tool definitions (exit 2 on a changed tool).
+- aegis scan --write-baseline FILE / --baseline FILE: sealed baseline; suppressed findings are counted in
+  suppressed_baseline_count.
+- aegis explain RULE_ID / --list, a machine-readable remediation {action, safe_replacement, verify_cmd} in
+  JSON and SARIF, --format github-annotations, and aegis init-hook --target pre-commit|github-actions [--dry-run].
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation
@@ -234,4 +248,4 @@ Released under the [BFTYYR Source-Available License v1.0](LICENSE) (`Copyright (
 - **Team:** `$99 / month` (adds `lock`, `verify-lock`, `init`, allowlist, PR markdown comment)
 - **Enterprise:** `$499 / month` (adds CycloneDX AI-BOM `bom`, `audit-portfolio`, `--strict-launchers`)
 
-To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.9.0` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.
+To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.10.0` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.

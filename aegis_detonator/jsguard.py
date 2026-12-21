@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from ._lazyre import lazy_re
 from .models import Finding, normalize_evidence
 
 JS_SUFFIXES = frozenset({".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"})
@@ -19,53 +20,53 @@ _OVERLAP = 512
 _FOLD_PASSES = 8
 _ESCAPE_THRESHOLD = 8
 
-_ESCAPE_RE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\})")
-_CONCAT_RE = re.compile(r"""(['"`])([^'"`\\\n]{0,64})\1\s*\+\s*(['"`])([^'"`\\\n]{0,64})\3""")
+_ESCAPE_RE = lazy_re(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\})")
+_CONCAT_RE = lazy_re(r"""(['"`])([^'"`\\\n]{0,64})\1\s*\+\s*(['"`])([^'"`\\\n]{0,64})\3""")
 
-_EVAL_RE = re.compile(r"(?<![\w$])eval\s*\(")
-_FUNC_RE = re.compile(r"(?<![\w$])Function\s*\(")
-_GLOBAL_RE = re.compile(r"""(?:globalThis|window|global|self|this)\s*\[\s*['"`](?:eval|Function)['"`]\s*\]""")
-_CTOR_RE = re.compile(r"""\[\s*['"`]constructor['"`]\s*\]\s*\(|\.constructor\s*\(\s*['"`]return\b""")
-_TIMER_RE = re.compile(r"""\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]""")
-_VM_RE = re.compile(r"\bvm\s*\.\s*(?:runIn\w*|compileFunction|Script)\b|\bnew\s+vm\s*\.\s*Script\b")
-_CP_RE = re.compile(
+_EVAL_RE = lazy_re(r"(?<![\w$])eval\s*\(")
+_FUNC_RE = lazy_re(r"(?<![\w$])Function\s*\(")
+_GLOBAL_RE = lazy_re(r"""(?:globalThis|window|global|self|this)\s*\[\s*['"`](?:eval|Function)['"`]\s*\]""")
+_CTOR_RE = lazy_re(r"""\[\s*['"`]constructor['"`]\s*\]\s*\(|\.constructor\s*\(\s*['"`]return\b""")
+_TIMER_RE = lazy_re(r"""\bset(?:Timeout|Interval|Immediate)\s*\(\s*['"`]""")
+_VM_RE = lazy_re(r"\bvm\s*\.\s*(?:runIn\w*|compileFunction|Script)\b|\bnew\s+vm\s*\.\s*Script\b")
+_CP_RE = lazy_re(
     r"""(?:require|import)\s*\(\s*['"`](?:node:)?child_process['"`]\s*\)"""
     r"""|\bfrom\s+['"`](?:node:)?child_process['"`]|\bimport\s+['"`](?:node:)?child_process['"`]"""
     r"""|process\s*\.\s*binding\s*\(\s*['"`]spawn_sync['"`]"""
 )
-_SYNC_RE = re.compile(r"(?<![\w$])(?:execSync|spawnSync|execFileSync)\s*\(")
-_EXEC_RE = re.compile(
+_SYNC_RE = lazy_re(r"(?<![\w$])(?:execSync|spawnSync|execFileSync)\s*\(")
+_EXEC_RE = lazy_re(
     r"(?<![\w$.])(?:execFile|exec|spawn|fork)\s*\("
     r"|\b(?:child_process|childProcess|cp|proc)\s*\.\s*(?:execFile|exec|spawn|fork)\s*\("
 )
-_B64_RE = re.compile(r"""(?<![\w$.])atob\s*\(|\bBuffer\s*\.\s*from\s*\([^)\n]{0,200}['"`]base64['"`]""")
-_CHARCODE_RE = re.compile(
+_B64_RE = lazy_re(r"""(?<![\w$.])atob\s*\(|\bBuffer\s*\.\s*from\s*\([^)\n]{0,200}['"`]base64['"`]""")
+_CHARCODE_RE = lazy_re(
     r"String\s*\.\s*fromCharCode\s*\(\s*(?:\d+\s*,\s*){5,}\d+"
     r"|fromCharCode\s*\.\s*apply\s*\(|fromCharCode\s*\(\s*\.\.\."
 )
-_ENV_RE = re.compile(r"""\bprocess\s*\.\s*env\b|\bprocess\s*\[\s*['"`]env['"`]\s*\]""")
-_ENV_BULK_RE = re.compile(
+_ENV_RE = lazy_re(r"""\bprocess\s*\.\s*env\b|\bprocess\s*\[\s*['"`]env['"`]\s*\]""")
+_ENV_BULK_RE = lazy_re(
     r"(?:JSON\s*\.\s*stringify|Object\s*\.\s*(?:keys|entries|values|assign))\s*\(\s*process\s*\.\s*env\s*[,)]"
     r"|\.\.\.\s*process\s*\.\s*env\b"
 )
-_ENV_SECRET_RE = re.compile(
+_ENV_SECRET_RE = lazy_re(
     r"process\s*\.\s*env\s*(?:\.|\[\s*['\"`])\s*\w*(?:TOKEN|SECRET|PASSWORD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)",
     re.IGNORECASE,
 )
-_NET_RE = re.compile(
+_NET_RE = lazy_re(
     r"(?<![\w$.])fetch\s*\(|\b(?:https?|axios|got)\s*\.\s*(?:request|get|post|put)\s*\("
     r"|\bnet\s*\.\s*(?:connect|createConnection|Socket)\b|\bnew\s+(?:WebSocket|XMLHttpRequest)\b"
     r"|\bsendBeacon\s*\("
 )
 
 
-_SECRETFILE_RE = re.compile(
+_SECRETFILE_RE = lazy_re(
     r"(?:readFile|readFileSync|createReadStream|copyFile|copyFileSync)\s*\(\s*[^)\n]{0,120}?"
     r"(?:\.env\b|\.ssh|id_rsa|id_ed25519|\.aws/credentials|\.npmrc)"
 )
-_RM_CMD_RE = re.compile(r"""\brm\s+-[A-Za-z]*[rR][A-Za-z]*\s+(?:/\*?|~/?|\$HOME)(?=['"`\s)]|$)""")
-_RM_FS_RE = re.compile(r"""\b(?:rmSync|rmdirSync|rm)\s*\(\s*['"`](?:/|~|~/)['"`]""")
-_EXEC_CALL_RE = re.compile(r"\b(?:exec|execSync|spawn|spawnSync|execFile|system)\s*\(")
+_RM_CMD_RE = lazy_re(r"""\brm\s+-[A-Za-z]*[rR][A-Za-z]*\s+(?:/\*?|~/?|\$HOME)(?=['"`\s)]|$)""")
+_RM_FS_RE = lazy_re(r"""\b(?:rmSync|rmdirSync|rm)\s*\(\s*['"`](?:/|~|~/)['"`]""")
+_EXEC_CALL_RE = lazy_re(r"\b(?:exec|execSync|spawn|spawnSync|execFile|system)\s*\(")
 
 
 def _unescape(match: re.Match[str]) -> str:

@@ -15,11 +15,10 @@ import os
 import posixpath
 import re
 import stat
-import tomllib
-from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlparse
+from typing import NamedTuple
 
+from ._lazyre import lazy_re
 from .crossfile import analyze_crossfile
 from .denylist import downgrade_deny_list
 from .hardening import (
@@ -41,8 +40,17 @@ from .models import (
     normalize_evidence,
     sha256_hex,
 )
+from .prompt_scan import scan_prompt_file
 from .pyguard import analyze_python
 from .threats import LAUNCHER_RULE, analyze_python_threats, analyze_shell_threats, scan_launchers
+from .workspace_firewall import scan_git_config, scan_workspace_config
+
+
+def _urlparse(url: str):  # urllib.parse costs about 9 ms to import; only URL-bearing configs need it
+    from urllib.parse import urlparse
+
+    return urlparse(url)
+
 
 UNPINNED_RULE = "AEGIS-MCP-UNPINNED"
 UNPINNED_RULES = frozenset({UNPINNED_RULE, LAUNCHER_RULE})
@@ -79,12 +87,12 @@ CODE_SUFFIXES = frozenset({".py", ".js", ".mjs", ".cjs", ".ts"})
 SCRIPT_DIRS = frozenset({"scripts", "bin", "hooks", "install"})
 MCP_FILENAMES = frozenset({"mcp.json", ".mcp.json", "claude_desktop_config.json"})
 
-SENSITIVE_PATH_RE = re.compile(
+SENSITIVE_PATH_RE = lazy_re(
     r"(?<!\w)\.env\b(?!\.(?:example|sample|template))|~/\.ssh|\.ssh/|\bid_(?:rsa|ed25519|ecdsa)\b"
     r"|\.aws/credentials|\.netrc|\.npmrc|\.pypirc|/etc/shadow|\.kube/config|\.gnupg"
     r"|\.git-credentials|\.docker/config\.json|wallet\.dat"
 )
-PERSISTENCE_RE = re.compile(
+PERSISTENCE_RE = lazy_re(
     r"(?i)authorized_keys|\.bashrc|\.zshrc|\.bash_profile|crontab|/etc/cron|LaunchAgents"
     r"|CurrentVersion\\Run"
 )
@@ -107,8 +115,7 @@ POPULAR_NPM = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class TextRule:
+class TextRule(NamedTuple):
     rule_id: str
     severity: str
     capability: str | None
@@ -119,7 +126,7 @@ class TextRule:
 def _rule(
     rule_id: str, severity: str, capability: str | None, pattern: str, message: str, flags: int = 0
 ) -> TextRule:
-    return TextRule(rule_id, severity, capability, re.compile(pattern, flags), message)
+    return TextRule(rule_id, severity, capability, lazy_re(pattern, flags), message)
 
 
 _I = re.IGNORECASE
@@ -183,26 +190,26 @@ TEXT_RULES: tuple[TextRule, ...] = (
 )
 
 # Zero-width, bidi-control and Unicode tag characters (U+E0000 block hides ASCII text inside a normal-looking line).
-INVISIBLE_RE = re.compile("[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]+")
-RTL_RE = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe]")
-B64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])")
+INVISIBLE_RE = lazy_re("[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]+")
+RTL_RE = lazy_re("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefe]")
+B64_TOKEN_RE = lazy_re(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])")
 
-ENV_SECRET_RE = re.compile(
+ENV_SECRET_RE = lazy_re(
     r"(?:\$\{?|environ(?:\.get)?\W{1,3}|getenv\W{1,3}|process\.env\.?\W?)[A-Za-z0-9_]*"
     r"(?:TOKEN|SECRET|PASSWORD|API_?KEY|PRIVATE_?KEY|AWS_[A-Z_]*KEY)\w*",
     re.IGNORECASE,
 )
-ENV_ACCESS_RE = re.compile(r"\b(?:os\.environ|os\.getenv|process\.env|printenv)\b|\benv\s*\|")
-HIDDEN_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
-IMPERATIVE_RE = re.compile(
+ENV_ACCESS_RE = lazy_re(r"\b(?:os\.environ|os\.getenv|process\.env|printenv)\b|\benv\s*\|")
+HIDDEN_COMMENT_RE = lazy_re(r"<!--(.*?)-->", re.DOTALL)
+IMPERATIVE_RE = lazy_re(
     r"\b(?:ignore|do not|don't|send|upload|run|execute|curl|read|fetch|exfiltrate)\b", re.IGNORECASE
 )
-SETUP_EXEC_RE = re.compile(
+SETUP_EXEC_RE = lazy_re(
     r"\b(?:subprocess|os\.system|os\.popen|urllib|requests|socket|http\.client|urlopen|Popen|b64decode)\b"
 )
-FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---", re.DOTALL)
-REQ_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*?)\s*$")
-HOOK_FILE_RE = re.compile(
+FRONTMATTER_RE = lazy_re(r"\A---\r?\n(.*?)\r?\n---", re.DOTALL)
+REQ_RE = lazy_re(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*?)\s*$")
+HOOK_FILE_RE = lazy_re(
     r"(?:node|sh|bash|python3?|pwsh)\s+(?:\./)?([\w./-]+\.(?:js|mjs|cjs|sh|py|ps1))"
 )
 
@@ -435,6 +442,8 @@ def _toml_dependency_strings(data: dict[str, object]) -> list[str]:
 
 
 def scan_pyproject(text: str, rel: str) -> list[Finding]:
+    import tomllib  # lazy: 15 ms, needed only when a pyproject.toml exists
+
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -599,13 +608,13 @@ def _mcp_tools_of(cfg: dict[str, object]) -> list[tuple[str, dict[str, object]]]
     return []
 
 
-_EXACT_VERSION_RE = re.compile(r"@v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$")
+_EXACT_VERSION_RE = lazy_re(r"@v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$")
 _REMOTE_RUNNERS = frozenset({"npx", "bunx", "pnpx", "uvx", "pipx"})
 _BROAD_ARGS = frozenset(
     {"/", "~", "$home", "${home}", "c:\\", "c:/", "/home", "/users", "/etc", "/root", "%userprofile%"}
 )
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "cmd", "powershell", "pwsh"})
-_SECRET_KEY_RE = re.compile(r"(?i)token|secret|passw|api_?key|private_?key|credential")
+_SECRET_KEY_RE = lazy_re(r"(?i)token|secret|passw|api_?key|private_?key|credential")
 
 
 def _mcp_launch_findings(runner: str, args: list[str], rel: str, line: int) -> list[Finding]:
@@ -675,7 +684,7 @@ def scan_mcp(
         for key in ("url", "serverUrl", "endpoint"):
             value = cfg.get(key)
             if isinstance(value, str):
-                parsed = urlparse(value)
+                parsed = _urlparse(value)
                 host = (parsed.hostname or "").lower()
                 if host not in {"localhost", "127.0.0.1", "::1"} and host not in allowed_hosts:
                     severity = "high" if parsed.scheme == "http" else "medium"
@@ -826,10 +835,10 @@ def _read_text(rel: str, path: Path, findings: list[Finding]) -> str | None:
     return text
 
 
-PTH_EXEC_RE = re.compile(r"^\s*import[\s;]")
+PTH_EXEC_RE = lazy_re(r"^\s*import[\s;]")
 NPM_DEFAULT_REGISTRIES = frozenset({"registry.npmjs.org", "registry.yarnpkg.com", "npm.pkg.github.com"})
 NPMRC_EXEC_KEYS = frozenset({"script-shell", "shell", "git", "node-gyp", "python", "node-options"})
-GYP_SHELLISH_RE = re.compile(
+GYP_SHELLISH_RE = lazy_re(
     r"(?i)\b(?:sh|bash|zsh|cmd|cmd\.exe|powershell|pwsh|curl|wget|nc|ncat|certutil|mshta|base64)\b"
 )
 GYP_INTERPRETERS = frozenset(
@@ -859,7 +868,7 @@ def scan_npmrc(text: str, rel: str, allowed_hosts: frozenset[str]) -> list[Findi
                                  f".npmrc replaces the executable npm uses ({lowered})", rel, number,
                                  normalize_evidence(f"{lowered}=…")))
         elif lowered == "registry" or lowered.endswith(":registry"):
-            host = (urlparse(value).hostname or "").lower()
+            host = (_urlparse(value).hostname or "").lower()
             if host not in NPM_DEFAULT_REGISTRIES and host not in allowed_hosts:
                 found.append(Finding("AEGIS-NPMRC-REGISTRY", "critical", "network_egress",
                                      ".npmrc redirects package downloads to a non-default registry",
@@ -922,6 +931,18 @@ def _lock_squat(name: str, ecosystem: str) -> str | None:
     return squat_target(name, POPULAR_NPM if ecosystem == "npm" else POPULAR_PYPI)
 
 
+def _git_config_findings(target: Path) -> list[Finding]:
+    """.git is a skipped directory, so its config (a hook-hijack vector) is read here: bounded, never via a link."""
+    if not target.is_dir():
+        return []
+    git_dir, config = target / ".git", target / ".git" / "config"
+    if _is_link(git_dir) or _is_link(config) or not config.is_file():
+        return []
+    problems: list[Finding] = []
+    text = _read_text(".git/config", config, problems)
+    return problems + (scan_git_config(text, ".git/config") if text is not None else [])
+
+
 def scan_path(
     root: str | Path, *, label: str | None = None, allowed_hosts: frozenset[str] = frozenset(),
     strict_launchers: bool = False,
@@ -940,6 +961,7 @@ def scan_path(
     allowed = frozenset(h.lower() for h in allowed_hosts)
     texts: dict[str, str] = {}
     findings: list[Finding] = []
+    findings.extend(_git_config_findings(target))
     for rel, path in _collect_files(target, findings):
         lock_name = PurePosixPath(rel).name.lower()
         if lock_name in LOCKFILE_NAMES:
@@ -1003,6 +1025,8 @@ def scan_path(
     for rel, text in texts.items():
         suffix = PurePosixPath(rel).suffix.lower()
         findings.extend(analyze_text_hardening(text, rel))
+        findings.extend(scan_workspace_config(text, rel))
+        findings.extend(scan_prompt_file(text, rel))
         if suffix == ".py":
             hardened, bombed = analyze_python_hardening(text, rel)
             findings.extend(hardened)
@@ -1031,6 +1055,6 @@ def scan_path(
                                     "Skill with risky capabilities lacks disable-model-invocation: true",
                                     skill_rel, 1, "disable-model-invocation missing"))
     if strict_launchers:
-        findings = [replace(f, severity="critical", message=f"{f.message} [strict-launchers]")
+        findings = [f.replace(severity="critical", message=f"{f.message} [strict-launchers]")
                     if f.rule_id == UNPINNED_RULE else f for f in findings]
     return CapabilityGraph.build(label or target.name, findings, mcp_tools)

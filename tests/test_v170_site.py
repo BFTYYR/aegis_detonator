@@ -1,4 +1,4 @@
-"""v1.9.0: product page covers MCP server, signed lock, and legal pages (static, offline, accessible)."""
+"""v1.10.0: product page covers MCP server, signed lock, and legal pages (static, offline, accessible)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ CSS = (REPO / "site" / "styles.css").read_text(encoding="utf-8")
 
 def test_page_showcases_the_mcp_server_and_the_signed_lock():
     for needle in ('id="mcp"', "aegis mcp-serve --root .", "2026-07-28", "2025-11-25", "aegis_scan",
-                   "aegis_verify_lock", "aegis_policy_check", "ECDSA P-256", "AEGIS-DETONATOR 1.9.0",
-                   "aegis_detonator@v1.9.0", 'href="#mcp"',
+                   "aegis_verify_lock", "aegis_policy_check", "ECDSA P-256", "AEGIS-DETONATOR 1.10.0",
+                   "aegis_detonator@v1.10.0", 'href="#mcp"',
                    'href="privacy.html"', 'href="terms.html"', 'href="refund.html"'):
         assert needle in HTML, needle
     assert "1.6.1" not in HTML

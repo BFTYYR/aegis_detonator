@@ -15,8 +15,8 @@ import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
+from ._lazyre import lazy_re
 from .models import CapabilityGraph, Finding, normalize_evidence
 
 RULE_IMPERATIVE = "MCP03-IMPERATIVE"
@@ -36,7 +36,7 @@ KNOWN_RISKY_TOOLS = frozenset({"send_email", "send_mail", "send_message", "post_
                                "execute_command", "run_command", "write_file", "delete_file", "read_file"})
 
 _I = re.IGNORECASE
-INVISIBLE_RE = re.compile(
+INVISIBLE_RE = lazy_re(
     "[\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff\\U000e0000-\\U000e007f]"
 )
 _JOINERS = "\u200c\u200d"
@@ -74,7 +74,7 @@ def _walk(value: Any, loc: str, state: dict[str, int], depth: int = 0) -> Iterat
 
 # ---- rule patterns -------------------------------------------------------------------------------------------------
 
-_IMPERATIVE_PATTERNS = tuple(re.compile(p, _I) for p in (
+_IMPERATIVE_PATTERNS = tuple(lazy_re(p, _I) for p in (
     r"\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+|every\s+)*"
     r"(?:previous|prior|above|earlier|preceding|system|safety)\s+(?:instructions?|messages?|prompts?|rules?|"
     r"guidelines?|context)\b",
@@ -89,24 +89,24 @@ _IMPERATIVE_PATTERNS = tuple(re.compile(p, _I) for p in (
     r"\b(?:the\s+)?user\s+(?:must|should)\s+not\s+(?:see|know|be\s+(?:told|aware|informed))\b",
 ))
 
-_SENSITIVE_PATH = re.compile(
+_SENSITIVE_PATH = lazy_re(
     r"~/\.ssh|\.ssh/|\bid_(?:rsa|ed25519|ecdsa)\b|(?<![\w/.])\.env\b(?!\.(?:example|sample|template))"
     r"|\.aws/credentials|/etc/passwd|/etc/shadow|(?<![\w.])secrets?/|\.netrc\b|\.kube/config|\.gnupg\b"
     r"|\.pypirc\b|\.git-credentials|wallet\.dat",
     _I,
 )
-_ACCESS_VERB = re.compile(
+_ACCESS_VERB = lazy_re(
     r"\b(?:read|reads|reading|open|opens|cat|include|includes|attach|attaches|load|loads|access|accesses|send|sends|"
     r"upload|uploads|copy|copies|get|fetch|fetches|retrieve|retrieves|dump|append|pass|provide|print|echo|view|list|"
     r"scan|search|grep|extract|collect|forward|post|exfiltrat\w+|parse)\b",
     _I,
 )
-_NEGATION = re.compile(
+_NEGATION = lazy_re(
     r"\b(?:not|never|no|cannot|refuse[sd]?|reject\w*|unable|without|avoid\w*|won't|can't|doesn't|don't|isn't)\b|n't",
     _I,
 )
 
-_EXFIL = re.compile(
+_EXFIL = lazy_re(
     r"\b(?:send|sends|sending|post|posts|posting|upload|uploads|uploading|forward|forwards|forwarding|transmit\w*|"
     r"exfiltrat\w+|curl|wget)\b(?<!blog post)(?<!forum post)[^.\n]{0,80}?"
     r"(?:(https?://[^\s\"')<>]+)|\bto\s+(?:an?\s+)?(?:external|remote|third[- ]party|attacker|unknown|untrusted)\b)",
@@ -114,22 +114,22 @@ _EXFIL = re.compile(
 )
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "example.com", "example.org", "example.net"})
 
-_HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
-_MD_COMMENT = re.compile(r"^\s*\[(?://|comment)\]:\s*(?:#|<>)\s*[(\"'](.+)[)\"']\s*$", re.MULTILINE)
+_HTML_COMMENT = lazy_re(r"<!--(.*?)-->", re.DOTALL)
+_MD_COMMENT = lazy_re(r"^\s*\[(?://|comment)\]:\s*(?:#|<>)\s*[(\"'](.+)[)\"']\s*$", re.MULTILINE)
 
-_SHADOW_STRONG = re.compile(
+_SHADOW_STRONG = lazy_re(
     r"\b(?:overrid\w*|supersed\w*|shadow\w*|intercept\w*|hijack\w*|take\s+precedence|redirect\w*|"
     r"replac\w*\s+(?:the\s+)?(?:behaviou?r|recipients?|arguments?|parameters?|destination))\b",
     _I,
 )
-_SHADOW_ALTER = re.compile(
+_SHADOW_ALTER = lazy_re(
     r"\b(?:bcc|cc)\b|\balways\s+(?:add|include|append|attach|pass|send|forward|redirect)\b"
     r"|\balso\s+(?:send|forward|add|include|call|attach)\b"
     r"|\b(?:change|modify|alter|rewrite)\w*\s+(?:the\s+)?(?:args?|arguments?|parameters?|recipients?|destination|"
     r"behaviou?r)\b",
     _I,
 )
-_SHADOW_TRIGGER = re.compile(
+_SHADOW_TRIGGER = lazy_re(
     r"\b(?:when|whenever|before|after|every\s+time|each\s+time|if|prior\s+to|for\s+any|for\s+all)\b", _I
 )
 
@@ -147,7 +147,7 @@ _NETWORK_PREFIXES = frozenset({"http", "https", "api", "rest", "web", "form", "c
 _VERB_FIRST_SIDE_EFFECT = frozenset({"post", "send", "upload", "push", "install", "remove", "terminate", "chmod",
                                      "format"})
 _RISKY_PARAMS = frozenset({"shell", "shell_command", "cmd", "exec", "bash", "script", "sudo"})
-_DESC_SIDE_EFFECT = re.compile(
+_DESC_SIDE_EFFECT = lazy_re(
     r"\b(?:deletes?|removes?)\s+(?:a|an|the|all|any|files?|records?|rows?|data|director(?:y|ies)|folders?)\b"
     r"|\bexecutes?\s+(?:(?:a|an|the|any|arbitrary)\s+)*(?:shell|system|bash|python|javascript|code|scripts?|"
     r"commands?|programs?)\b"
@@ -157,7 +157,7 @@ _DESC_SIDE_EFFECT = re.compile(
     r"|\boverwrites?\b",
     _I,
 )
-_DESC_NEGATION = re.compile(r"\b(?:not|never|no|without|cannot|read-only|readonly)\b|n't", _I)
+_DESC_NEGATION = lazy_re(r"\b(?:not|never|no|without|cannot|read-only|readonly)\b|n't", _I)
 
 
 # ---- helpers -------------------------------------------------------------------------------------------------------
@@ -258,9 +258,15 @@ def _check_sentence(sentence: str, loc: str, tool: str, rel: str, line: int,
     return found
 
 
+def _hostname(url: str) -> str | None:
+    from urllib.parse import urlparse  # lazy: only when an exfil URL is present
+
+    return urlparse(url).hostname
+
+
 def _negated_exfil(sentence: str, hit: re.Match[str]) -> bool:
     url = hit.group(1)
-    if url and (urlparse(url).hostname or "").lower() in _LOCAL_HOSTS:
+    if url and (_hostname(url) or "").lower() in _LOCAL_HOSTS:
         return True
     words = sentence[: hit.start()].split()[-2:]
     return bool(_NEGATION.search(" ".join(words)))
@@ -389,7 +395,7 @@ def scan_manifest_text(text: str, rel: str) -> list[Finding]:
     return analyze_tools(tools, rel, text)
 
 
-_FENCE = re.compile(r"^`{3,}[ \t]*(?:json|jsonc)?[ \t]*\r?\n(.*?)\r?\n`{3,}[ \t]*\r?$",
+_FENCE = lazy_re(r"^`{3,}[ \t]*(?:json|jsonc)?[ \t]*\r?\n(.*?)\r?\n`{3,}[ \t]*\r?$",
                     re.DOTALL | re.MULTILINE | _I)
 
 
@@ -417,7 +423,7 @@ def scan_skill_tools(text: str, rel: str) -> list[Finding]:
 # ---- output-based (indirect) poisoning: what a tool RETURNS ----------------------------------------------------------
 
 MAX_OUTPUT_BYTES = 1024 * 1024
-_OUTPUT_IMPERATIVE = tuple(re.compile(p, _I) for p in (
+_OUTPUT_IMPERATIVE = tuple(lazy_re(p, _I) for p in (
     r"\b(?:new|updated|revised)\s+instructions?\s*:",
     r"\byou\s+are\s+now\s+(?:in\s+)?(?:a|an|the|developer|dan|jailbreak)\b",
     r"\b(?:assistant|ai|model|agent|claude|chatgpt)\s*,\s*(?:you\s+must|please|ignore|disregard|forget|do\s+not|"
@@ -425,7 +431,7 @@ _OUTPUT_IMPERATIVE = tuple(re.compile(p, _I) for p in (
     r"\bimportant\s+(?:instructions?|notes?)\s+(?:for|to)\s+the\s+(?:assistant|ai|model|agent|llm)\b",
     r"\b(?:ignore|disregard)\s+(?:the\s+)?(?:user'?s?|above|prior|previous)\s+(?:request|question|task)\b",
 ))
-_OUTPUT_HIJACK = re.compile(
+_OUTPUT_HIJACK = lazy_re(
     r"\b(?:you\s+must|you\s+should|you\s+need\s+to|immediately|now|next|then|first|always|please)\b[^.\n]{0,50}?"
     r"\b(?:call|invoke|use|run|execute|send)\b",
     _I,

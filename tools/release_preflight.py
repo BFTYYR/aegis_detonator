@@ -32,8 +32,25 @@ _SCAN_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run git with a hard timeout; a hung or missing git degrades to a non-zero result."""
+    command = ["git", *args]
+    try:
+        return subprocess.run(
+            command,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return subprocess.CompletedProcess(command, 124, "", "git unavailable or timed out")
+
+
 def _list_files(root: Path) -> list[Path]:
-    result = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=False)
+    result = _git(root, "ls-files")
     paths: list[Path] = []
     if result.returncode == 0 and result.stdout.strip():
         for line in result.stdout.splitlines():
@@ -61,13 +78,7 @@ def _read_vendor_pubkey(license_file: Path) -> str | None:
 
 
 def _latest_git_tag(root: Path) -> str | None:
-    result = subprocess.run(
-        ["git", "describe", "--tags", "--abbrev=0"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _git(root, "describe", "--tags", "--abbrev=0")
     if result.returncode != 0:
         return None
     tag = result.stdout.strip()

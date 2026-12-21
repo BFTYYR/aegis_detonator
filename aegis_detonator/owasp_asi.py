@@ -142,6 +142,12 @@ RULE_ASI: dict[str, tuple[str, ...]] = {
     "AEGIS-JS-SHELL-ESCAPE": ("ASI05",),
     "AEGIS-JS-STRING-TIMER": ("ASI05",),
     "AEGIS-JS-VM-EXEC": ("ASI05",),
+    # v1.10.0 workspace config firewall and agent-instruction injection
+    "AEGIS-CFG-BYPASS-PERMISSIONS": ("ASI03", "ASI02"),
+    "AEGIS-CFG-GIT-HOOK-HIJACK": ("ASI05", "ASI04"),
+    "AEGIS-CFG-UNTRUSTED-MCP-CMD": ("ASI02", "ASI04"),
+    "AEGIS-PROMPT-HIDDEN-UNICODE": ("ASI01", "ASI06"),
+    "AEGIS-PROMPT-INDIRECT-INJECTION": ("ASI01", "ASI06"),
     # runtime trace replay
     "AEGIS-TRACE-CONNECT": ("ASI03",),
     "AEGIS-TRACE-ENVIRON": ("ASI03",),

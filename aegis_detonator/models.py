@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-from dataclasses import dataclass, field
 from typing import Any
 
-TOOL_NAME = "aegis-detonator"
-TOOL_VERSION = "1.9.0"
+from ._consts import TOOL_NAME as TOOL_NAME
+from ._consts import TOOL_VERSION as TOOL_VERSION
+
+try:  # Python 3.12 ships SHA-2 as a built-in module: skipping hashlib avoids loading OpenSSL (about 10 ms)
+    from _sha2 import sha256 as _sha256
+except ImportError:  # pragma: no cover - other interpreters
+    from hashlib import sha256 as _sha256
+
 GRAPH_SCHEMA = "aegis.capabilities/1"
 
 CAPABILITIES: tuple[str, ...] = (
@@ -47,24 +51,50 @@ def canonical_json(value: Any) -> str:
 
 
 def sha256_hex(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return _sha256(text.encode("utf-8")).hexdigest()
 
 
-@dataclass(frozen=True)
 class Finding:
-    rule_id: str
-    severity: str
-    capability: str | None
-    message: str
-    path: str
-    line: int
-    evidence: str
+    """One finding. Immutable value object (hand-written: importing ``dataclasses`` costs about 25 ms per run)."""
 
-    def __post_init__(self) -> None:
-        if self.severity not in SEVERITY_RANK:
-            raise ValueError(f"unknown severity: {self.severity}")
-        if self.capability is not None and self.capability not in CAPABILITIES:
-            raise ValueError(f"unknown capability: {self.capability}")
+    __slots__ = ("rule_id", "severity", "capability", "message", "path", "line", "evidence")
+
+    def __init__(self, rule_id: str, severity: str, capability: str | None, message: str, path: str, line: int,
+                 evidence: str) -> None:
+        if severity not in SEVERITY_RANK:
+            raise ValueError(f"unknown severity: {severity}")
+        if capability is not None and capability not in CAPABILITIES:
+            raise ValueError(f"unknown capability: {capability}")
+        for name, value in (("rule_id", rule_id), ("severity", severity), ("capability", capability),
+                            ("message", message), ("path", path), ("line", line), ("evidence", evidence)):
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError(f"cannot assign to field {name!r}: Finding is immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError(f"cannot delete field {name!r}: Finding is immutable")
+
+    def _tuple(self) -> tuple[Any, ...]:
+        return (self.rule_id, self.severity, self.capability, self.message, self.path, self.line, self.evidence)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Finding) and self._tuple() == other._tuple()
+
+    def __hash__(self) -> int:
+        return hash(self._tuple())
+
+    def __repr__(self) -> str:
+        return (f"Finding(rule_id={self.rule_id!r}, severity={self.severity!r}, capability={self.capability!r}, "
+                f"message={self.message!r}, path={self.path!r}, line={self.line!r}, evidence={self.evidence!r})")
+
+    def replace(self, **changes: Any) -> Finding:
+        """Copy with some fields changed (the former ``dataclasses.replace``)."""
+        values = dict(zip(self.__slots__, self._tuple(), strict=True))
+        unknown = set(changes) - set(values)
+        if unknown:
+            raise TypeError(f"unknown Finding field(s): {', '.join(sorted(unknown))}")
+        return Finding(**{**values, **changes})
 
     @property
     def rank(self) -> int:
@@ -128,11 +158,21 @@ def exfil_chain_findings(findings: list[Finding]) -> list[Finding]:
     return chains
 
 
-@dataclass
 class CapabilityGraph:
-    label: str
-    findings: list[Finding] = field(default_factory=list)
-    mcp_tools: dict[str, str] = field(default_factory=dict)
+    __hash__ = None  # type: ignore[assignment]  # mutable value object, like the dataclass it replaced
+
+    def __init__(self, label: str, findings: list[Finding] | None = None,
+                 mcp_tools: dict[str, str] | None = None) -> None:
+        self.label = label
+        self.findings: list[Finding] = [] if findings is None else findings
+        self.mcp_tools: dict[str, str] = {} if mcp_tools is None else mcp_tools
+
+    def __eq__(self, other: object) -> bool:
+        return (isinstance(other, CapabilityGraph) and self.label == other.label
+                and self.findings == other.findings and self.mcp_tools == other.mcp_tools)
+
+    def __repr__(self) -> str:
+        return f"CapabilityGraph(label={self.label!r}, findings={self.findings!r}, mcp_tools={self.mcp_tools!r})"
 
     @classmethod
     def build(

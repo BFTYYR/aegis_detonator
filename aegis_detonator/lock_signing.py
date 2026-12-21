@@ -15,11 +15,12 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import _consts
 from . import licensing as lic
 from .lockfile import load_lock, write_atomic
 
 SIG_SCHEMA = "aegis.lock.sig/1"
-SIG_NAME = "aegis.lock.sig"
+SIG_NAME = _consts.LOCK_SIG_NAME
 MAX_SIG_BYTES = 8192
 KID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 REPO_ROOT = Path(__file__).resolve().parents[1]

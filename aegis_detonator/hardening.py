@@ -18,11 +18,11 @@ Rules (all mapped in ``owasp_asi.RULE_ASI``):
 from __future__ import annotations
 
 import ast
-import re
 import zlib
 from collections.abc import Iterator
 from pathlib import PurePosixPath
 
+from ._lazyre import lazy_re
 from .models import Finding, normalize_evidence
 from .pyguard import AST_NODE_CAP, _Folder, _import_maps, _resolve
 
@@ -209,8 +209,8 @@ _SCRIPT_RUNNERS = frozenset({"python", "python2", "python3", "perl", "ruby", "no
                              "powershell", "lua", "deno", "bun"})
 _EXPR_FLAGS = frozenset({"-c", "-e", "-m", "-pe", "-ne", "-lne", "-ane", "-p", "-n", "-i", "-r", "--eval", "--print"})
 _WRAPPERS = frozenset({"sudo", "env", "exec", "nohup", "time", "command", "doas", "xargs"})
-_PIPE_SPLIT = re.compile(r"(?<!\|)\|(?!\|)")
-_WORD = re.compile(r"[a-z0-9_./\\-]+")
+_PIPE_SPLIT = lazy_re(r"(?<!\|)\|(?!\|)")
+_WORD = lazy_re(r"[a-z0-9_./\\-]+")
 _IEX_FETCH = frozenset({"irm", "iwr", "invoke-restmethod", "invoke-webrequest", "downloadstring", "downloadfile"})
 _PS_ENC = frozenset({"-encodedcommand", "-enc", "-ec", "-encoded"})
 
@@ -371,7 +371,7 @@ _DESERIALIZERS: dict[str, frozenset[str]] = {
 _YAML_ALWAYS_UNSAFE = frozenset({"unsafe_load", "unsafe_load_all", "full_load", "full_load_all"})
 _YAML_SAFE_LOADERS = frozenset({"SafeLoader", "CSafeLoader", "BaseLoader", "CBaseLoader"})
 _YAML_UNSAFE_LOADERS = frozenset({"Loader", "UnsafeLoader", "FullLoader", "CLoader", "CUnsafeLoader", "CFullLoader"})
-_PIPE_EXEMPT_NAME = re.compile(
+_PIPE_EXEMPT_NAME = lazy_re(
     r"(?i)deny|block|forbid|danger|malicious|suspicious|pattern|signature|ioc|unsafe|example|sample|fixture|rule|regex"
 )
 _REGEX_CALLS = frozenset({"compile", "search", "match", "fullmatch", "findall", "finditer", "sub", "subn", "split"})

@@ -12,10 +12,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ._lazyre import lazy_re
 from .models import Finding, normalize_evidence
 
 LOCKFILE_NAMES = frozenset({"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "poetry.lock", "uv.lock"})
@@ -25,7 +25,7 @@ MAX_LOCK_LINES = 50_000
 MAX_LINE_BYTES = 64 * 1024
 MAX_LOCK_FINDINGS = 500
 GIT_PREFIXES = ("git+", "git://", "github:", "gitlab:", "bitbucket:", "git@")
-SHA40 = re.compile(r"[0-9a-f]{40}")
+SHA40 = lazy_re(r"[0-9a-f]{40}")
 GOOD_INTEGRITY = ("sha512-", "sha256-")
 Squat = Callable[[str, str], "str | None"]
 
@@ -34,15 +34,18 @@ class _Capped(Exception):
     """Internal: stop reading, a ceiling was reached."""
 
 
-@dataclass
 class Entry:
-    name: str
-    line: int
-    eco: str
-    urls: list[str] = field(default_factory=list)
-    needs_integrity: bool = False
-    integrity: str = ""
-    install_script: bool = False
+    __slots__ = ("name", "line", "eco", "urls", "needs_integrity", "integrity", "install_script")
+
+    def __init__(self, name: str, line: int, eco: str, urls: list[str] | None = None,
+                 needs_integrity: bool = False, integrity: str = "", install_script: bool = False) -> None:
+        self.name = name
+        self.line = line
+        self.eco = eco
+        self.urls: list[str] = [] if urls is None else urls
+        self.needs_integrity = needs_integrity
+        self.integrity = integrity
+        self.install_script = install_script
 
 
 def _cap(rel: str, why: str) -> Finding:
@@ -114,9 +117,9 @@ def _lines(path: Path) -> Iterator[tuple[int, str]]:
 
 
 # --- package-lock.json -------------------------------------------------------------------------------------------
-_KEY_OPEN = re.compile(r'^"((?:[^"\\]|\\.)*)":\s*\{$')
-_KEY_STR = re.compile(r'^"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",?$')
-_KEY_TRUE = re.compile(r'^"hasInstallScript":\s*true,?$')
+_KEY_OPEN = lazy_re(r'^"((?:[^"\\]|\\.)*)":\s*\{$')
+_KEY_STR = lazy_re(r'^"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)",?$')
+_KEY_TRUE = lazy_re(r'^"hasInstallScript":\s*true,?$')
 
 
 def _expanded(lines: Iterator[tuple[int, str]]) -> Iterator[tuple[int, str]]:
@@ -343,8 +346,8 @@ def scan_yarn_lock(path: Path, rel: str, allowed: frozenset[str], squat: Squat,
 
 
 # --- poetry.lock and uv.lock (TOML, line based) -------------------------------------------------------------------
-_HASH = re.compile(r'hash\s*=\s*"sha(?:256|512):[0-9a-fA-F]+"')
-_TOML_STR = re.compile(r'^(\w[\w-]*)\s*=\s*"([^"]*)"')
+_HASH = lazy_re(r'hash\s*=\s*"sha(?:256|512):[0-9a-fA-F]+"')
+_TOML_STR = lazy_re(r'^(\w[\w-]*)\s*=\s*"([^"]*)"')
 
 
 def scan_poetry_lock(path: Path, rel: str, allowed: frozenset[str], squat: Squat,

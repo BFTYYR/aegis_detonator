@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import _consts
 from . import licensing as lic
 from .lock_signing import (
     KID_RE,
@@ -27,10 +28,10 @@ from .lockfile import write_atomic
 from .models import canonical_json, sha256_hex
 
 PIN_SCHEMA = "aegis.mcp-pin/1"
-PIN_NAME = "mcp.pin.json"
+PIN_NAME = _consts.PIN_NAME
 SIG_SCHEMA = "aegis.mcp-pin.sig/1"
-SIG_NAME = "mcp.pin.sig"
-DEFAULT_KID = "mcp-pin"
+SIG_NAME = _consts.PIN_SIG_NAME
+DEFAULT_KID = _consts.PIN_DEFAULT_KID
 PROTOCOL = "2026-07-28"
 PIN_VALID = "PIN_VALID"
 PIN_VERIFIED_SIGNED = "PIN_VERIFIED_SIGNED"

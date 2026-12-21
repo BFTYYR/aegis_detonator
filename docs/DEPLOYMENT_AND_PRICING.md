@@ -15,11 +15,11 @@ offline license key (`AG1.`), write to `behlulfaruk0@gmail.com` — no hosted ch
 
 ## GitHub Action (three lines)
 
-Note: `BFTYYR/aegis_detonator@v1.9.0` activates once this repository is set to public.
+Note: `BFTYYR/aegis_detonator@v1.10.0` activates once this repository is set to public.
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: BFTYYR/aegis_detonator@v1.9.0
+- uses: BFTYYR/aegis_detonator@v1.10.0
   with: { mode: scan, path: . }
 ```
 
@@ -32,7 +32,7 @@ Inputs: `mode` (`scan`, `verify-lock`, `bom`), `path`, `lock-file`, `strict-laun
 ```yaml
 repos:
   - repo: https://github.com/BFTYYR/aegis_detonator
-    rev: v1.9.0
+    rev: v1.10.0
     hooks:
       - id: aegis-scan
       - id: aegis-verify-lock

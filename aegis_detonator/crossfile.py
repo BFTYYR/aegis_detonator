@@ -10,15 +10,15 @@ from __future__ import annotations
 
 import ast
 import posixpath
-import re
 from collections import deque
 from pathlib import PurePosixPath
 
+from ._lazyre import lazy_re
 from .jsguard import JS_SUFFIXES, analyze_js
 from .models import HIGH, Finding, normalize_evidence
 from .threats import python_scan
 
-SCRIPT_REF = re.compile(r"(?<![\w./-])((?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:py|js|mjs|cjs|ts|sh|bash|ps1))\b")
+SCRIPT_REF = lazy_re(r"(?<![\w./-])((?:\./)?(?:[\w.-]+/)*[\w.-]+\.(?:py|js|mjs|cjs|ts|sh|bash|ps1))\b")
 MAX_PY_FILES = 2000
 MAX_IMPORT_DEPTH = 12
 _CAP_ORDER = ("network_egress", "fs_read_sensitive", "env_secret_access", "process_exec")
@@ -138,7 +138,7 @@ def split_exfil_findings(texts: dict[str, str]) -> list[Finding]:
     return out
 
 
-_JS_IMPORT = re.compile(
+_JS_IMPORT = lazy_re(
     r"""(?:\brequire\s*\(|\bimport\s*\(|\bfrom\s+|\bimport\s+)['"`](\.{1,2}/[^'"`\n]{0,200})['"`]"""
 )
 _JS_EXT = ("", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx")

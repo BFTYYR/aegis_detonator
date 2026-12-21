@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from . import _consts
 from .diff_engine import DiffResult
 from .models import (
     ALLOW,
@@ -38,7 +39,7 @@ from .scanners import (
 )
 
 LOCK_SCHEMA = "aegis.lock/1"
-LOCK_NAME = "aegis.lock.json"
+LOCK_NAME = _consts.LOCK_NAME
 _CHUNK = 64 * 1024
 _MANIFEST_NAMES = frozenset({"skill.md", "package.json", "pyproject.toml", "setup.py", "binding.gyp", ".npmrc"})
 _LIFECYCLE = ("preinstall", "install", "postinstall", "prepare", "prepack", "prepublish", "prepublishOnly")

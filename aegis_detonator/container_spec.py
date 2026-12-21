@@ -9,8 +9,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-RUNTIMES = ("docker", "podman")
-DEFAULT_IMAGE = "aegis-detonator:1.5.1"
+from . import _consts
+
+RUNTIMES = _consts.RUNTIMES
+DEFAULT_IMAGE = _consts.DEFAULT_IMAGE
 UID_GID = "65532:65532"
 IMAGE_RE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,100}(?::[A-Za-z0-9][A-Za-z0-9._-]{0,63})?")
 REQUIRED_FLAGS = (

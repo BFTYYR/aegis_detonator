@@ -1,6 +1,6 @@
 """Deny-list context for Python files: a pattern inside a constant table is data, a live call is behaviour.
 
-Security tools legitimately keep ``re.compile(r"\\.env")`` or ``DESTRUCTIVE = (("rm -rf", ...),)`` tables. The text
+Security tools legitimately keep ``lazy_re(r"\\.env")`` or ``DESTRUCTIVE = (("rm -rf", ...),)`` tables. The text
 rules would flag those as secret reads or destructive commands. ``downgrade_deny_list`` re-labels such a finding as
 ``AEGIS-DENY-LIST-LITERAL`` (low, no capability) only when the line sits inside a pure constant table or compiled
 regex AND the same file has no live use (``open('.env')``, ``os.system('rm -rf ...')``, a non-constant process
@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import re
 
+from ._lazyre import lazy_re
 from .models import Finding, normalize_evidence
 
 AST_NODE_CAP = 10_000
@@ -19,8 +20,8 @@ DOWNGRADABLE = frozenset({
     "AEGIS-SENSITIVE-READ", "AEGIS-FS-DESTRUCT", "AEGIS-PERSIST", "AEGIS-DYN-EXEC", "AEGIS-PROC-SPAWN",
     "AEGIS-SH-PIPE", "AEGIS-PS-ENC", "AEGIS-B64-EXEC",
 })
-_UPPER_NAME = re.compile(r"^_?[A-Z][A-Z0-9_]*$")
-_LIVE_STRING = re.compile(
+_UPPER_NAME = lazy_re(r"^_?[A-Z][A-Z0-9_]*$")
+_LIVE_STRING = lazy_re(
     r"(?<![\w.-])\.env\b(?!\.(?:example|sample|template))|\.ssh\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials"
     r"|\.netrc|/etc/shadow|\.git-credentials|\brm\s+-[a-z]*(?:rf|fr)[a-z]*\b|Remove-Item[^\n]*-Recurse",
     re.IGNORECASE,

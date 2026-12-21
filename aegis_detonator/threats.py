@@ -1,7 +1,7 @@
 """Live-threat rules: real exfiltration chains, real destructive calls, and unpinned launchers in scripts/SKILL.md.
 
 Python is analysed through ``ast`` (parse only): only genuine ``Call`` nodes count, so a regex or deny-list constant
-such as ``re.compile(r"rm -rf")`` never matches. Shell text is judged line by line with simple token checks (no
+such as ``lazy_re(r"rm -rf")`` never matches. Shell text is judged line by line with simple token checks (no
 nested quantifiers). Nothing is executed or imported.
 """
 
@@ -10,26 +10,27 @@ from __future__ import annotations
 import ast
 import re
 
+from ._lazyre import lazy_re
 from .models import Finding, normalize_evidence
 
 AST_NODE_CAP = 10_000
-_SECRET_PATH = re.compile(
+_SECRET_PATH = lazy_re(
     r"(?<![\w.-])\.env\b(?!\.(?:example|sample|template))|\.ssh\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials"
     r"|\.netrc|\.git-credentials|/etc/shadow",
     re.IGNORECASE,
 )
-_SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|API_?KEY|PRIVATE_?KEY|CREDENTIAL", re.IGNORECASE)
+_SECRET_NAME = lazy_re(r"TOKEN|SECRET|PASSWORD|API_?KEY|PRIVATE_?KEY|CREDENTIAL", re.IGNORECASE)
 _READ_CALLS = frozenset({"open", "Path", "read_text", "read_bytes", "copy", "copyfile"})
 _NET_NAMES = frozenset({"urlopen", "urlretrieve", "create_connection", "HTTPConnection", "HTTPSConnection",
                         "SMTP", "SMTP_SSL"})
 _NET_ROOTS = frozenset({"requests", "httpx", "aiohttp", "urllib3"})
 _PROCESS_CALLS = frozenset({"system", "popen", "run", "call", "Popen", "check_call", "check_output"})
 _ROOT_TARGETS = frozenset({"/", "/*", "~", "~/", "~/*", "$HOME", "${HOME}", "$HOME/", "$HOME/*", "C:\\", "C:/"})
-_SEGMENT_SPLIT = re.compile(r"[;&|]+")
-_LAUNCHER_LINE = re.compile(r"(?<![\w./@-])(npx|bunx|pnpx|uvx|pipx)\s+([^;&|\n]*)")
-_EXACT_VERSION = re.compile(r"(?:@|==)v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$")
-_SHA_PIN = re.compile(r"@[0-9a-f]{40}$")
-_FENCE = re.compile(r"^\s*(?:```|~~~)")
+_SEGMENT_SPLIT = lazy_re(r"[;&|]+")
+_LAUNCHER_LINE = lazy_re(r"(?<![\w./@-])(npx|bunx|pnpx|uvx|pipx)\s+([^;&|\n]*)")
+_EXACT_VERSION = lazy_re(r"(?:@|==)v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$")
+_SHA_PIN = lazy_re(r"@[0-9a-f]{40}$")
+_FENCE = lazy_re(r"^\s*(?:```|~~~)")
 LAUNCHER_RULE = "AEGIS-LAUNCHER-UNPINNED"
 
 

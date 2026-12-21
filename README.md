@@ -205,6 +205,20 @@ python -B -m aegis_detonator self-demo --json
 
 - Deep hardening seal (`multi-kid` rotation, `iat` clock-skew, UTF-16 BOM and Windows reserved device-name guards), Creem.io/CWS-compliant `site/privacy.html`, `site/terms.html`, and `site/refund.html` pages, optional `--base-url` / `SITE_BASE_URL` `tools/build_site.py`, and `release_preflight` legal-page verification.
 
+### v1.9.0
+
+- Adversarial hardening: seven evasions found by an independent 25-case red-team corpus are closed (red-team recall
+  `0.65` to `1.00`, precision stays `1.00`, zero-RCE canary intact). New rules, all mapped to OWASP ASI:
+  `AEGIS-PY-CTYPES-EXEC` (ctypes/cffi native exec, incl. folded `getattr` names), `AEGIS-PY-DESERIALIZE-RCE`
+  (pickle/marshal/dill/cloudpickle/jsonpickle/shelve, CWE-502), `AEGIS-YAML-UNSAFE-LOAD` (PyYAML without a safe
+  loader), `AEGIS-REMOTE-PIPE-EXEC` (`curl|sh` style pipes in YAML, JSON, shell, PowerShell, skills and Python strings),
+  `AEGIS-PATH-TRAVERSAL-SECRET` (credential paths and `../` traversal towards them).
+- Fail-loud instead of silently clean: `AEGIS-HOSTILE-LINE-REDOS-TRAP` (a single line over 32 KB, or highly repetitive)
+  and `AEGIS-AST-DEPTH-BOMB` (nesting past 120 AST levels, parser refusal, or deeply nested JSON/TOML) are reported
+  as findings, so a padded or over-nested file can no longer return `ALLOW`.
+- Rule IDs use the repository's hyphen form; the spec names `AEGIS_HOSTILE_LINE_OR_REDOS_TRAP` and
+  `AEGIS_AST_DEPTH_BOMB` appear in each finding's message.
+
 ## Limits
 
 Static analysis is regex and structure based: it finds what is written in clear text. Obfuscation
@@ -220,4 +234,4 @@ Released under the [BFTYYR Source-Available License v1.0](LICENSE) (`Copyright (
 - **Team:** `$99 / month` (adds `lock`, `verify-lock`, `init`, allowlist, PR markdown comment)
 - **Enterprise:** `$499 / month` (adds CycloneDX AI-BOM `bom`, `audit-portfolio`, `--strict-launchers`)
 
-To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.8.4` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.
+To request a commercial offline license key, write to `behlulfaruk0@gmail.com`. Note: the GitHub Action `BFTYYR/aegis_detonator@v1.9.0` activates once this repository is set to public. See `docs/DEPLOYMENT_AND_PRICING.md` for details.

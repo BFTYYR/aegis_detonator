@@ -22,6 +22,13 @@ from urllib.parse import urlparse
 
 from .crossfile import analyze_crossfile
 from .denylist import downgrade_deny_list
+from .hardening import (
+    HOSTILE_LINE_CHARS,
+    analyze_python_hardening,
+    analyze_text_hardening,
+    depth_bomb_finding,
+    is_repetitive,
+)
 from .jsguard import JS_SUFFIXES, analyze_js
 from .lock_scanners import LOCKFILE_NAMES, scan_lockfile
 from .mcp_poison import scan_manifest_text, scan_skill_tools
@@ -265,6 +272,9 @@ def _windows(line: str) -> list[str]:
     if len(line) <= LONG_LINE:
         return [line]
     step = LONG_LINE - LINE_OVERLAP
+    if len(line) > HOSTILE_LINE_CHARS and is_repetitive(line):
+        # A repetitive mega-line is a ReDoS trap (AEGIS-HOSTILE-LINE-REDOS-TRAP reports it): look at both ends only.
+        return [line[:LONG_LINE], line[-LONG_LINE:]]
     return [line[start:start + LONG_LINE] for start in range(0, len(line), step)]
 
 
@@ -483,7 +493,7 @@ def scan_setup_py(text: str, rel: str) -> list[Finding]:
                                  "setup.py overrides install commands", rel, number, "cmdclass"))
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError) as exc:
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
         found.append(Finding("AEGIS-PARSE", "low", None, "setup.py could not be parsed", rel, 1,
                              normalize_evidence(exc.__class__.__name__)))
         return found
@@ -811,6 +821,7 @@ def _read_text(rel: str, path: Path, findings: list[Finding]) -> str | None:
         text = text[1:] if text.startswith("\ufeff") else text
     if path.suffix.lower() in {".json", ".toml"} and _max_nesting(text) > MAX_NESTING:
         findings.append(_cap(rel, f"structured data nested deeper than {MAX_NESTING} levels"))
+        findings.append(depth_bomb_finding(rel, f"structured data nested deeper than {MAX_NESTING} levels"))
         return None
     return text
 
@@ -991,9 +1002,13 @@ def scan_path(
 
     for rel, text in texts.items():
         suffix = PurePosixPath(rel).suffix.lower()
+        findings.extend(analyze_text_hardening(text, rel))
         if suffix == ".py":
-            findings.extend(analyze_python(text, rel))
-            findings.extend(analyze_python_threats(text, rel))
+            hardened, bombed = analyze_python_hardening(text, rel)
+            findings.extend(hardened)
+            if not bombed:
+                findings.extend(analyze_python(text, rel))
+                findings.extend(analyze_python_threats(text, rel))
         elif suffix in JS_SUFFIXES:
             findings.extend(analyze_js(text, rel))
         elif suffix in SHELL_SUFFIXES:

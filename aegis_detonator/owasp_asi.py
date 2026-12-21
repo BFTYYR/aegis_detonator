@@ -39,6 +39,14 @@ RULE_ASI: dict[str, tuple[str, ...]] = {
     # text and shell rules
     "AEGIS-B64-DECODE": ("ASI05",),
     "AEGIS-B64-EXEC": ("ASI05",),
+    # v1.9.0 adversarial hardening
+    "AEGIS-PY-CTYPES-EXEC": ("ASI05",),
+    "AEGIS-PY-DESERIALIZE-RCE": ("ASI05",),
+    "AEGIS-YAML-UNSAFE-LOAD": ("ASI05",),
+    "AEGIS-REMOTE-PIPE-EXEC": ("ASI04", "ASI05"),
+    "AEGIS-PATH-TRAVERSAL-SECRET": ("ASI02", "ASI03"),
+    "AEGIS-HOSTILE-LINE-REDOS-TRAP": ("ASI08",),
+    "AEGIS-AST-DEPTH-BOMB": ("ASI08",),
     "AEGIS-DYN-EXEC": ("ASI05",),
     "AEGIS-ENV-ACCESS": ("ASI03",),
     "AEGIS-ENV-SECRET": ("ASI03",),

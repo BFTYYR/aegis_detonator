@@ -32,7 +32,7 @@
     <a class="ghost" href="https://github.com/BFTYYR/aegis_detonator" rel="noopener">View on GitHub</a>
   </div>
   <ul class="kpi-grid" aria-label="Measured capabilities">
-    <li class="kpi-card"><strong>109</strong><span>OWASP rules (ASI01–ASI10 + MCP03)</span></li>
+    <li class="kpi-card"><strong>116</strong><span>OWASP rules (ASI01–ASI10 + MCP03)</span></li>
     <li class="kpi-card"><strong>8/8</strong><span>self-demo cases pass in &lt; 2s</span></li>
     <li class="kpi-card"><strong>0</strong><span>runtime deps (pure Python 3.12 stdlib)</span></li>
     <li class="kpi-card"><strong>5</strong><span>jailed read-only MCP stdio tools</span></li>
@@ -42,7 +42,7 @@
 <section id="proof">
   <h2>Measured, not promised</h2>
   <ul class="plain">
-    <li><strong>109</strong> detection rules, each mapped to one or more of the 10 OWASP Agentic categories.</li>
+    <li><strong>116</strong> detection rules, each mapped to one or more of the 10 OWASP Agentic categories.</li>
     <li><strong>8/8</strong> built-in attack and clean cases pass in <code>aegis self-demo</code>, which finishes in under 2 s, so you can check the gate yourself.</li>
     <li><strong>100%</strong> Python standard library: 0 runtime dependencies and 0 processes started by the scanner.</li>
     <li><strong>5</strong> read-only MCP tools, 0 open ports, and no path outside the folder you name.</li>
@@ -126,9 +126,9 @@ aegis mcp-verify tools_list.json --pin mcp.pin.json --sig mcp.pin.sig --pubkey p
 <section id="action">
   <h2>Three lines in your workflow</h2>
   <pre class="code" tabindex="0" aria-label="GitHub Action snippet">- uses: actions/checkout@v4
-- uses: BFTYYR/aegis_detonator@v1.8.4
+- uses: BFTYYR/aegis_detonator@v1.9.0
   with: { mode: scan, path: . }</pre>
-  <p>Outputs are <code>verdict</code>, <code>critical-count</code> and <code>sarif-path</code>. The step fails on BLOCK_PR and passes on WARN. Inputs reach the shell as environment variables only. A <code>pre-commit</code> hook ships in the same repository. The GitHub Action <code>BFTYYR/aegis_detonator@v1.8.4</code> is live on GitHub at <a class="inline-link" href="https://github.com/BFTYYR/aegis_detonator" rel="noopener">github.com/BFTYYR/aegis_detonator</a>.</p>
+  <p>Outputs are <code>verdict</code>, <code>critical-count</code> and <code>sarif-path</code>. The step fails on BLOCK_PR and passes on WARN. Inputs reach the shell as environment variables only. A <code>pre-commit</code> hook ships in the same repository. The GitHub Action <code>BFTYYR/aegis_detonator@v1.9.0</code> is live on GitHub at <a class="inline-link" href="https://github.com/BFTYYR/aegis_detonator" rel="noopener">github.com/BFTYYR/aegis_detonator</a>.</p>
   <p>For a rootless Linux replay, <code>aegis detonation-cmd</code> prints the container command: no network, no capabilities, read-only root, 64 processes, 128 MB.</p>
 </section>
 
@@ -176,7 +176,7 @@ aegis mcp-verify tools_list.json --pin mcp.pin.json --sig mcp.pin.sig --pubkey p
 </main>
 <footer>
   <div class="footer-inner">
-    <p>AEGIS-DETONATOR 1.8.4 · Copyright (c) 2026 BFTYYR. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only. Engineering tooling only — not legal advice.</p>
+    <p>AEGIS-DETONATOR 1.9.0 · Copyright (c) 2026 BFTYYR. Static analysis finds what is written in clear text; the Linux replay path covers what is not. Python 3.12, standard library only. Engineering tooling only — not legal advice.</p>
     <nav class="foot-links" aria-label="Legal">
       <a href="privacy.html">Privacy Policy</a>
       <a href="terms.html">Terms of Service</a>

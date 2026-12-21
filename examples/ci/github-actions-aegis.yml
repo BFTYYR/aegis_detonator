@@ -1,5 +1,5 @@
 # AEGIS-DETONATOR GitHub Actions template.
-# Note: BFTYYR/aegis_detonator@v1.8.4 activates once this repository is set to public.
+# Note: BFTYYR/aegis_detonator@v1.9.0 activates once this repository is set to public.
 # Until then (or in air-gapped CI), use the vendored offline Python 3.12 step below.
 name: aegis-detonator
 
